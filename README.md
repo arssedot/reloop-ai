@@ -4,7 +4,7 @@
 
 Telegram Mini App для вечернего самовывоза еды из кофеен и пекарен. ReLoop AI прогнозирует продажи до закрытия, рассчитывает скидку на ожидаемый излишек и резервирует выбранные порции. Кофейня видит прогноз и остатки, а на кассе подтверждает выдачу по коду.
 
-Витрина и Mini App работают, пока запущен локальный сервер. [Открыть витрину](https://reloop.arssedot.tech/) · [Открыть Telegram-бота](https://t.me/reloopaibot)
+Публичная версия ReLoop AI развёрнута на `reloop.arssedot.tech`, поддомене автора проекта. Витрина, симулятор и Telegram Mini App доступны по HTTPS, пока на компьютере автора работают Docker и туннель. [Витрина](https://reloop.arssedot.tech/) · [Симулятор скидок](https://reloop.arssedot.tech/demo/pricing) · [Telegram-бот](https://t.me/reloopaibot)
 
 ![Витрина ReLoop AI с тремя вечерними предложениями](docs/screenshots/storefront.png)
 

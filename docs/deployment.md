@@ -1,5 +1,7 @@
 # Развёртывание ReLoop AI
 
+Публичная версия проекта размещена на поддомене `reloop.arssedot.tech` личного домена автора `arssedot.tech`. Сервер приложения и SQLite работают на компьютере автора. [Публичная витрина](https://reloop.arssedot.tech/) · [Проверка доступности](https://reloop.arssedot.tech/healthz)
+
 ## Параметры
 
 Для локальных настроек скопируйте `.env.example` в `.env`. На сервере храните значения в секретах хостинга или в защищённом файле окружения. Для пилота включите `DEMO_MODE=0` и заведите независимые ключи.
@@ -40,9 +42,11 @@ docker compose -f compose.yaml -f compose.self-host.yaml up --build -d --wait
 
 Направьте исходящий HTTPS-туннель на `http://127.0.0.1:3011`. Если провайдер туннеля выдаёт закреплённый адрес, привяжите к нему публичный поддомен с помощью CNAME и активируйте сертификат в панели провайдера. Укажите свой HTTPS-адрес в `PUBLIC_URL` и перезапустите приложение. Подключайте Telegram после успешной проверки `/healthz` по HTTPS. Публичный адрес работает, пока этот компьютер, Docker Desktop и клиент туннеля запущены.
 
-### Текущая установка reloop.arssedot.tech
+### Развёртывание на reloop.arssedot.tech
 
-На RU-CENTER создан отдельный сайт `reloop.arssedot.tech`. Его веб-корень содержит `.htaccess` и PHP-прокси из `deploy/ru-center/`. Прокси передаёт запросы через `lynx-7232.portbuddy.dev` к контейнеру `reloop-ai-portbuddy`, а затем к шлюзу Caddy. ReLoop обрабатывает запросы и хранит SQLite на локальном компьютере. При остановке ReLoop или Docker Desktop публичная витрина и вебхук временно недоступны.
+RU-CENTER принимает HTTPS-запросы к `reloop.arssedot.tech`. Его веб-корень содержит `.htaccess` и PHP-прокси из `deploy/ru-center/`. Прокси передаёт запросы через `lynx-7232.portbuddy.dev` к контейнеру `reloop-ai-portbuddy`, а затем к шлюзу Caddy. Для текущей установки задано `PUBLIC_URL=https://reloop.arssedot.tech`. Тот же адрес используют Telegram Mini App и вебхук.
+
+Публичная витрина, симулятор и вебхук доступны, пока работают Docker Desktop, приложение и туннель. Кабинет кофейни открывается на компьютере автора. [Симулятор скидок](https://reloop.arssedot.tech/demo/pricing) · [Локальный кабинет](http://127.0.0.1:3010/business)
 
 Для перевыпуска сертификата нужен работающий шлюз на обеих сторонах туннеля. Шлюз отдаёт временные файлы HTTP-01 из `data/acme/webroot`, а PHP направляет к ним запросы Let’s Encrypt. В остальных случаях в этой папке нет активных файлов проверки. [Проверка HTTP-01](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 
