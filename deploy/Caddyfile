@@ -1,0 +1,16 @@
+{
+	admin off
+}
+
+http://:8080 {
+	@public path / /app.js /ui.js /style.css /brand.png /food.png /healthz /api/catalog /api/nearby /api/orders /api/orders/cancel /api/profile /api/subscriptions /api/telegram/webhook
+	handle @public {
+		reverse_proxy reloop:3000
+	}
+	handle /business {
+		respond "Кабинет кофейни доступен на компьютере с ReLoop AI." 404
+	}
+	handle {
+		respond 404
+	}
+}

@@ -6,6 +6,7 @@ data/
 catalog.local.json
 node_modules/
 docs/
+deploy/
 test/
 README.md
 *.log
