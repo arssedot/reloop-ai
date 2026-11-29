@@ -18,12 +18,12 @@ async function waitForHealth() {
 
 await waitForHealth();
 const [storefront, dashboard, api, asset] = await Promise.all([
-  get('/'), get('/business'), get('/api/catalog'), get('/food.png', 'HEAD'),
+  get('/'), get('/business'), get('/api/catalog'), get('/food.webp', 'HEAD'),
 ]);
 for (const response of [storefront, dashboard, api, asset]) assert.equal(response.status, 200, response.url);
 assert.match(await storefront.text(), /ReLoop AI/);
 assert.match(await dashboard.text(), /кабинет кофейни/i);
-assert.match(asset.headers.get('content-type'), /^image\/png$/);
+assert.match(asset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
 assert.equal(catalog.shops.length, 3);

@@ -3,7 +3,12 @@
 }
 
 http://:8080 {
-	@public path / /app.js /ui.js /style.css /brand.png /food.png /healthz /api/catalog /api/nearby /api/orders /api/orders/cancel /api/profile /api/subscriptions /api/telegram/webhook
+	handle_path /_reloop-acme/* {
+		root * /srv/acme-webroot/.well-known/acme-challenge
+		file_server
+	}
+
+	@public path / /app.js /ui.js /style.css /brand.png /food.png /food.webp /healthz /api/catalog /api/nearby /api/orders /api/orders/cancel /api/profile /api/subscriptions /api/telegram/webhook
 	handle @public {
 		reverse_proxy reloop:3000
 	}

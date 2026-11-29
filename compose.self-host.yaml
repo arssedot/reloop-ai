@@ -8,6 +8,10 @@ services:
         source: ./deploy/Caddyfile
         target: /etc/caddy/Caddyfile
         read_only: true
+      - type: bind
+        source: ./data/acme/webroot
+        target: /srv/acme-webroot
+        read_only: true
     depends_on:
       reloop:
         condition: service_healthy

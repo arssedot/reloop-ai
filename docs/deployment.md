@@ -40,6 +40,19 @@ docker compose -f compose.yaml -f compose.self-host.yaml up --build -d --wait
 
 Направьте исходящий HTTPS-туннель на `http://127.0.0.1:3011`. Если провайдер туннеля выдаёт закреплённый адрес, привяжите к нему публичный поддомен с помощью CNAME и активируйте сертификат в панели провайдера. Укажите свой HTTPS-адрес в `PUBLIC_URL` и перезапустите приложение. Подключайте Telegram после успешной проверки `/healthz` по HTTPS. Публичный адрес работает, пока этот компьютер, Docker Desktop и клиент туннеля запущены.
 
+### Текущая установка reloop.arssedot.tech
+
+На RU-CENTER создан отдельный сайт `reloop.arssedot.tech`. Его веб-корень содержит `.htaccess` и PHP-прокси из `deploy/ru-center/`. Прокси передаёт запросы через `lynx-7232.portbuddy.dev` к контейнеру `reloop-ai-portbuddy`, а затем к шлюзу Caddy. ReLoop обрабатывает запросы и хранит SQLite на локальном компьютере. При остановке ReLoop или Docker Desktop публичная витрина и вебхук временно недоступны.
+
+Для перевыпуска сертификата нужен работающий шлюз на обеих сторонах туннеля. Шлюз отдаёт временные файлы HTTP-01 из `data/acme/webroot`, а PHP направляет к ним запросы Let’s Encrypt. В остальных случаях в этой папке нет активных файлов проверки. [Проверка HTTP-01](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+
+```sh
+npm install --prefix data/acme --omit=dev --ignore-scripts --no-audit --no-fund acme-client@5.4.0
+node scripts/issue-certificate.mjs reloop.arssedot.tech
+```
+
+Импортируйте `certificate.pem` и `private-key.pem` из `data/acme/issued` в соответствующие поля формы SSL RU-CENTER. Промежуточные сертификаты `intermediate-1.pem`, `intermediate-2.pem` и последующие добавьте по одному в порядке номеров. Затем включите сертификат только для `reloop.arssedot.tech` и проверьте `https://reloop.arssedot.tech/healthz` с клиентом, который проверяет цепочку сервера, например с Node.js. При продлении требуется вручную импортировать новый сертификат. Локальные файлы сертификатов и токены исключены из Git.
+
 ## Подключение @reloopaibot
 
 1. Если токен передавался в чате, отзовите его через [BotFather](https://t.me/BotFather). Сохраните новый токен в защищённом окружении.

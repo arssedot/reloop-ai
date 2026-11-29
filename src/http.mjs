@@ -9,6 +9,7 @@ const files = new Map([
   ['/ui.js', ['ui.js', 'application/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/food.png', ['assets/food.png', 'image/png']],
+  ['/food.webp', ['assets/food.webp', 'image/webp']],
   ['/brand.png', ['assets/brand.png', 'image/png']],
 ]);
 
