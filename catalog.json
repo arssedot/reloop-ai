@@ -1,0 +1,12 @@
+{
+  "shops": [
+    {"id":"crumb","name":"Крошка и кофе","address":"ул. Большая Покровская, 15","lat":56.3224,"lon":44.0014,"closing":22},
+    {"id":"grain","name":"Зёрна и тесто","address":"ул. Рождественская, 24","lat":56.3275,"lon":43.9918,"closing":21},
+    {"id":"oven","name":"Тёплая печь","address":"ул. Алексеевская, 10","lat":56.3221,"lon":44.0061,"closing":22}
+  ],
+  "items": [
+    {"id":"almond","shop":"crumb","name":"Миндальный круассан","category":"bakery","description":"Слоёное тесто на сливочном масле, миндальный крем, миндальные лепестки.","allergens":["gluten","milk","eggs","nuts"],"price":290,"grams":130,"stock":8},
+    {"id":"focaccia","shop":"grain","name":"Фокачча с курицей","category":"savory","description":"Фокачча, курица гриль, руккола, моцарелла и травы.","allergens":["gluten","milk"],"price":390,"grams":240,"stock":5},
+    {"id":"cheesecake","shop":"oven","name":"Баскский чизкейк","category":"dessert","description":"Сливочный сыр, яйца, ваниль и свежие ягоды.","allergens":["milk","eggs"],"price":340,"grams":165,"stock":7}
+  ]
+}

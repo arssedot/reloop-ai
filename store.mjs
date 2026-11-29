@@ -1,0 +1,148 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { ALLERGENS, CATEGORIES, distanceKm, moscowTime, quote } from './pricing.mjs';
+
+export class AppError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export function requireValue(condition, message = 'Проверьте параметры запроса', status = 400) {
+  if (!condition) throw new AppError(status, message);
+}
+
+export const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+export const idValid = value => typeof value === 'string' && /^[\w-]{1,60}$/.test(value);
+export const textValid = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+export const flags = (value, choices) => Array.isArray(value) && value.length <= choices.length && value.every(v => choices.includes(v));
+
+function catalogRows({ shops, items }) {
+  requireValue(Array.isArray(shops) && Array.isArray(items), 'Нужны массивы shops и items');
+  for (const shop of shops) {
+    requireValue(shop && idValid(shop.id) && textValid(shop.name, 80) && textValid(shop.address, 150) &&
+      Number.isFinite(shop.lat) && Math.abs(shop.lat) <= 90 && Number.isFinite(shop.lon) && Math.abs(shop.lon) <= 180 && integer(shop.closing, 16, 24), 'Некорректная карточка точки');
+  }
+  for (const item of items) {
+    requireValue(item && idValid(item.id) && idValid(item.shop) && textValid(item.name, 120) && textValid(item.description, 600) &&
+      CATEGORIES.includes(item.category) && flags(item.allergens, ALLERGENS) && integer(item.price, 1, 100000) &&
+      integer(item.floor ?? Math.ceil(item.price / 2), 1, item.price) && integer(item.grams, 1, 15000) && integer(item.stock, 0, 10000), 'Некорректная карточка товара');
+  }
+  return { shops, items };
+}
+
+function seedHistory(db, id, offset) {
+  const insert = db.prepare('INSERT INTO history VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < 56; i++) {
+    const weekday = i % 7;
+    const rain = i % 4 === 0 ? 1 : 0;
+    const event = i % 9 === 0 ? 1 : 0;
+    const hours = 1 + ((i * 5) % 13) / 2;
+    const sold = Math.max(0, Math.round(hours * (0.62 + offset * 0.07 - rain * 0.28 + event * 0.2) + (i % 3) - 1));
+    insert.run(id, `demo-${i}`, weekday, rain, event, hours, sold);
+  }
+}
+
+export function openStore(path, { demo = false, catalogPath } = {}) {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS shop(id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, closing INTEGER NOT NULL, rain INTEGER NOT NULL DEFAULT 0, event INTEGER NOT NULL DEFAULT 0, observed INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS item(id TEXT PRIMARY KEY, shop TEXT NOT NULL REFERENCES shop(id), name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, allergens TEXT NOT NULL, price INTEGER NOT NULL, floor INTEGER NOT NULL, grams INTEGER NOT NULL, stock INTEGER NOT NULL, observed INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS history(item TEXT NOT NULL REFERENCES item(id), sample TEXT NOT NULL, weekday INTEGER NOT NULL, rain INTEGER NOT NULL, event INTEGER NOT NULL, hours REAL NOT NULL, sold INTEGER NOT NULL, PRIMARY KEY(item,sample));
+    CREATE TABLE IF NOT EXISTS profile(user TEXT PRIMARY KEY, allergens TEXT NOT NULL DEFAULT '[]', categories TEXT NOT NULL DEFAULT '[]', nearby TEXT NOT NULL DEFAULT '[]', seen INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS subscription(user TEXT NOT NULL, shop TEXT NOT NULL REFERENCES shop(id), threshold INTEGER NOT NULL, PRIMARY KEY(user,shop));
+    CREATE TABLE IF NOT EXISTS bot_chat(user TEXT PRIMARY KEY, chat TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS notice(user TEXT NOT NULL, item TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(user,item,day));
+    CREATE TABLE IF NOT EXISTS full_price(user TEXT NOT NULL, shop TEXT NOT NULL REFERENCES shop(id), day TEXT NOT NULL, PRIMARY KEY(user,shop,day));
+    CREATE TABLE IF NOT EXISTS receipt(event TEXT PRIMARY KEY, digest TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS booking(id TEXT PRIMARY KEY, user TEXT NOT NULL, item TEXT NOT NULL REFERENCES item(id), quantity INTEGER NOT NULL, price INTEGER NOT NULL, original INTEGER NOT NULL, grams INTEGER NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, request TEXT NOT NULL, payment TEXT NOT NULL, UNIQUE(user,request));
+    CREATE INDEX IF NOT EXISTS booking_item ON booking(item,state,expires);
+    CREATE INDEX IF NOT EXISTS booking_user ON booking(user,created);
+  `);
+  if (demo || catalogPath) {
+    const file = catalogPath || new URL('./catalog.json', import.meta.url);
+    const { shops, items } = catalogRows(JSON.parse(readFileSync(file, 'utf8')));
+    transaction(db, () => {
+      const addShop = db.prepare('INSERT INTO shop(id,name,address,lat,lon,closing) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,address=excluded.address,lat=excluded.lat,lon=excluded.lon,closing=excluded.closing');
+      const addItem = db.prepare('INSERT INTO item(id,shop,name,category,description,allergens,price,floor,grams,stock) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,description=excluded.description,allergens=excluded.allergens,price=excluded.price,floor=excluded.floor,grams=excluded.grams');
+      for (const s of shops) addShop.run(s.id, s.name, s.address, s.lat, s.lon, s.closing);
+      items.forEach((item, i) => {
+        const exists = db.prepare('SELECT shop FROM item WHERE id=?').get(item.id);
+        requireValue(!exists || exists.shop === item.shop, `Товар ${item.id} уже привязан к другой точке`);
+        addItem.run(item.id, item.shop, item.name, item.category, item.description, JSON.stringify(item.allergens), item.price, item.floor ?? Math.ceil(item.price / 2), item.grams, item.stock);
+        if (demo && !db.prepare('SELECT 1 FROM history WHERE item=? LIMIT 1').get(item.id)) seedHistory(db, item.id, i);
+      });
+    });
+  }
+  return db;
+}
+
+export function transaction(db, action) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = action();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function readProfile(db, user) {
+  const row = db.prepare('SELECT allergens,categories FROM profile WHERE user=?').get(user);
+  return { allergens: JSON.parse(row?.allergens || '[]'), categories: JSON.parse(row?.categories || '[]'), subscriptions: db.prepare('SELECT shop,threshold FROM subscription WHERE user=? ORDER BY shop').all(user) };
+}
+
+export function matches(offer, profile) {
+  return (!profile.categories.length || profile.categories.includes(offer.category)) && offer.allergens.every(a => !profile.allergens.includes(a));
+}
+
+export function offersAt(db, now, demo) {
+  const time = moscowTime(now);
+  if (demo) time.hour = 18.5;
+  const shoppers = db.prepare('SELECT nearby FROM profile WHERE seen>?').all(now - 1800000);
+  const nearCounts = new Map();
+  for (const row of shoppers) for (const id of JSON.parse(row.nearby)) nearCounts.set(id, (nearCounts.get(id) || 0) + 1);
+  const shops = db.prepare('SELECT * FROM shop ORDER BY rowid').all();
+  const byId = new Map(shops.map(shop => [shop.id, shop]));
+  const items = db.prepare(`SELECT i.*, COALESCE(SUM(b.quantity),0) AS reserved FROM item i
+    LEFT JOIN booking b ON b.item=i.id AND b.state IN ('reserved','demo_paid') AND b.expires>? GROUP BY i.id ORDER BY i.rowid`).all(now);
+  const history = db.prepare('SELECT weekday,rain,event,hours,sold FROM history WHERE item=? ORDER BY rowid DESC LIMIT 180');
+  const offers = items.map(item => {
+    const shop = byId.get(item.shop);
+    const signals = { rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0 };
+    const samples = history.all(item.id);
+    const estimate = quote(item, shop, time, samples, signals);
+    const ladder = [6, 3.5, 1.5].map(hours => ({ hour: shop.closing - hours, ...quote(item, shop, { ...time, hour: shop.closing - hours }, samples, signals) }));
+    return { id: item.id, name: item.name, category: item.category, description: item.description, allergens: JSON.parse(item.allergens), grams: item.grams,
+      original: item.price, shop: shop.id, ...estimate, onHand: item.stock, reserved: item.reserved, floor: item.floor, ladder };
+  });
+  return { shops, offers, time };
+}
+
+export function canSee(db, user, shop, day) {
+  return !db.prepare('SELECT 1 FROM full_price WHERE user=? AND shop=? AND day=?').get(user, shop, day);
+}
+
+export function publicOffer({ id, name, category, description, allergens, grams, original, shop, discount, price, surplus }) {
+  return { id, name, category, description, allergens, grams, original, shop, discount, price, available: surplus };
+}
+
+export function nearbyShops(shops, coords) {
+  return shops.filter(s => distanceKm(s, coords) <= 0.5).map(s => s.id);
+}
+
+export function bookingList(db, now, user, id) {
+  const clauses = [];
+  const values = [now];
+  if (user) { clauses.push('b.user=?'); values.push(user); }
+  if (id) { clauses.push('b.id=?'); values.push(id); }
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  return db.prepare(`SELECT b.id,b.quantity,b.price,b.original,b.grams,b.created,b.expires,
+    CASE WHEN b.state IN ('reserved','demo_paid') AND b.expires<=? THEN 'expired' ELSE b.state END AS state,
+    i.name,s.name AS shop,s.address FROM booking b JOIN item i ON i.id=b.item JOIN shop s ON s.id=i.shop
+    ${where} ORDER BY b.created DESC LIMIT 100`).all(...values);
+}

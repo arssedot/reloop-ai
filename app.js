@@ -1,0 +1,229 @@
+import { allergens, api, categories, feedback, h, mapLink, number, orderStates, rub, shopTime, time } from './ui.js';
+
+const telegram = window.Telegram?.WebApp;
+telegram?.ready();
+if (telegram?.initData) telegram.expand();
+const request = (path, options = {}) => api(path, { ...options, headers: telegram?.initData ? { 'X-Telegram-Init-Data': telegram.initData } : {} });
+const content = document.querySelector('#content');
+const dialog = document.querySelector('#offer-dialog');
+const nav = document.querySelector('.navigation');
+let catalog, orders = [], distances = null, category = 'all', view = 'catalog', selectedMap = null;
+let loadSequence = 0;
+
+const botLink = () => `https://t.me/${h(catalog.bot.replace(/^@/, ''))}`;
+const signin = () => `<section class="empty"><h2>Войдите через Telegram</h2><p>Откройте витрину в боте, чтобы бронировать, сохранять профиль и получать уведомления.</p><a class="button primary" href="${botLink()}">Открыть бота ↗</a></section>`;
+const distance = shop => distances ? `${number(distances[shop.id])} км · ` : '';
+const shopFor = offer => catalog.shops.find(shop => shop.id === offer.shop);
+const visibleOffers = () => catalog.offers.filter(offer => category === 'all' || offer.category === category)
+  .sort((a,b) => distances ? distances[a.shop] - distances[b.shop] : 0);
+
+function offerCards() {
+  const offers = visibleOffers();
+  return offers.length ? offers.map(offer => {
+    const shop = shopFor(offer);
+    return `<article class="offer-card">
+      <div class="food-photo ${h(offer.category)}"><span class="discount">−${offer.discount}%</span></div>
+      <div class="offer-body"><p class="offer-shop">${h(shop.name)} <span>·</span> ${h(distance(shop))}до ${shopTime(shop.closing)}</p>
+      <h3>${h(offer.name)}</h3><p class="offer-description">${h(offer.description)}</p>
+      <div class="offer-bottom"><div><strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del><small>Доступно ${offer.available} шт.</small></div>
+      <button type="button" class="button outline" data-offer="${h(offer.id)}" aria-label="Открыть предложение «${h(offer.name)}»">Забрать <span aria-hidden="true">↗</span></button></div></div></article>`;
+  }).join('') : '<div class="empty"><h3>Подходящих предложений пока нет</h3><p>Загляните позже или измените фильтры в профиле.</p></div>';
+}
+
+function renderCatalog() {
+  content.innerHTML = `<section class="hero">
+      <div class="hero-copy"><span class="eyebrow"><span class="live-dot"></span> ${catalog.demo ? 'Демо-витрина' : 'Вечерняя витрина'}</span>
+        <h1>Свежая еда.<br><em>Вторая жизнь.</em></h1>
+        <p>Забирайте выпечку и десерты из любимых кофеен со скидкой до 50%.</p>
+        <a class="button lime" href="#offers">Смотреть предложения <span aria-hidden="true">↓</span></a>
+      </div><div class="hero-photo" aria-hidden="true"></div>
+    </section>
+    <section class="offer-section" id="offers"><div class="section-heading"><div><p class="kicker">Самовывоз из кафе</p><h2>Сегодня на витрине</h2></div>
+      <button class="text-button" data-go="map">Точки на карте <span aria-hidden="true">↗</span></button></div>
+      <div class="filters" aria-label="Категории">${Object.entries({ all:'Всё', ...categories }).map(([id,title]) => `<button class="chip" data-category="${id}" aria-pressed="${category === id}">${title}</button>`).join('')}</div>
+      <div class="offer-grid" id="offer-grid">${offerCards()}</div></section>`;
+}
+
+function mapPins(shops) {
+  const lats = shops.map(s => s.lat), lons = shops.map(s => s.lon);
+  const minLat = Math.min(...lats), minLon = Math.min(...lons);
+  const latSpan = Math.max(...lats) - minLat, lonSpan = Math.max(...lons) - minLon;
+  return shops.map((shop, index) => {
+    const x = lonSpan ? 22 + 56 * (shop.lon - minLon) / lonSpan : 50;
+    const y = latSpan ? 78 - 56 * (shop.lat - minLat) / latSpan : 50;
+    return `<button class="map-pin" data-pin="${h(shop.id)}" style="--x:${x}%;--y:${y}%" aria-label="${h(shop.name)}" aria-pressed="${(selectedMap || shops[0]?.id) === shop.id}">${index + 1}</button>`;
+  }).join('');
+}
+
+function renderMap() {
+  const shops = [...catalog.shops].sort((a,b) => distances ? distances[a.id] - distances[b.id] : 0);
+  const selected = shops.find(shop => shop.id === selectedMap) || shops[0];
+  content.innerHTML = `<section class="page"><p class="kicker">Кофейни и пекарни</p><h1>Точки самовывоза</h1>
+    ${shops.length ? `<div class="map-layout"><div class="map-drawing" role="group" aria-label="Схема расположения точек"><span>Схема расположения</span>${mapPins(shops)}</div>
+    <div class="stack">${shops.map((shop,index) => `<article class="panel map-row ${selected?.id === shop.id ? 'selected' : ''}"><button type="button" class="map-label" data-pin="${h(shop.id)}"><b>${index + 1}</b><span><strong>${h(shop.name)}</strong><small>${h(shop.address)}</small></span></button><p>${h(distance(shop))}Самовывоз до ${shopTime(shop.closing)}</p><a href="${mapLink(shop)}" target="_blank" rel="noopener">Открыть на карте ↗</a></article>`).join('')}</div></div>` : '<p class="empty">Подключённых точек пока нет.</p>'}</section>`;
+}
+
+function renderOrders() {
+  const collected = orders.filter(order => order.state === 'picked_up');
+  const saved = collected.reduce((sum, order) => sum + (order.original - order.price) * order.quantity, 0);
+  const grams = collected.reduce((sum, order) => sum + order.grams * order.quantity, 0);
+  content.innerHTML = `<section class="page"><p class="kicker">Самовывоз и история</p><h1>Мои заказы</h1>
+    ${catalog.profile ? `<div class="stat-grid"><article class="panel stat"><small>Спасено еды</small><strong>${number(grams / 1000)} кг</strong></article><article class="panel stat"><small>Сэкономлено</small><strong>${rub(saved)}</strong></article></div>
+    <div class="stack">${orders.length ? orders.map(order => `<article class="panel order-row"><div><small class="status ${h(order.state)}">${orderStates[order.state]}</small><h2>${h(order.name)} <span>× ${order.quantity}</span></h2><p>${h(order.shop)} · ${h(order.address)}</p>${['reserved','demo_paid'].includes(order.state) ? `<p>Код <strong class="code">${h(order.id)}</strong> · до ${time(order.expires)} МСК</p>` : ''}</div>
+    <div class="order-actions"><strong>${rub(order.price * order.quantity)}</strong>${['reserved','demo_paid'].includes(order.state) ? `<button class="text-button" data-cancel="${h(order.id)}">Отменить бронь</button>` : ''}</div></article>`).join('') : '<div class="empty"><h2>Заказов пока нет</h2><button data-go="catalog" class="button primary">К витрине</button></div>'}</div>` : signin()}</section>`;
+}
+
+function checkboxes(options, values, name) {
+  return Object.entries(options).map(([id,label]) => `<label class="option"><input name="${name}" value="${id}" type="checkbox" ${values.includes(id) ? 'checked' : ''}> ${label}</label>`).join('');
+}
+
+function renderProfile() {
+  const profile = catalog.profile;
+  content.innerHTML = `<section class="page"><p class="kicker">Предпочтения и уведомления</p><h1>Мой профиль</h1>
+  ${profile ? `<div class="settings-grid"><form class="panel settings" id="prefs"><h2>Что показывать на витрине</h2>
+    <fieldset><legend>Исключить аллергены</legend><div class="choices">${checkboxes(allergens, profile.allergens, 'allergens')}</div></fieldset>
+    <fieldset><legend>Любимые категории</legend><div class="choices">${checkboxes(categories, profile.categories, 'categories')}</div></fieldset>
+    <p class="muted">При аллергии уточняйте состав и возможность контакта с аллергенами у заведения.</p><button class="button primary" type="submit">Сохранить</button></form>
+    <section class="panel settings"><h2>Радар скидок</h2><p class="muted">Выберите до пяти точек и порог скидки. Для уведомлений нажмите «Старт» в <a href="${botLink()}">Telegram-боте</a>.</p>
+    ${catalog.shops.map(shop => { const subscription = profile.subscriptions.find(s => s.shop === shop.id); return `<form class="subscription" data-shop="${h(shop.id)}"><label>${h(shop.name)}<select name="threshold"><option value="">Выключено</option>${[15,25,30,35,40,45,50].map(value => `<option value="${value}" ${subscription?.threshold === value ? 'selected' : ''}>от ${value}%</option>`).join('')}</select></label><button class="button outline" type="submit">Сохранить</button></form>`; }).join('')}</section></div>` : signin()}</section>`;
+}
+
+function render() {
+  if (view === 'catalog') renderCatalog();
+  else if (view === 'map') renderMap();
+  else if (view === 'orders') renderOrders();
+  else renderProfile();
+  content.setAttribute('aria-busy', 'false');
+}
+
+async function load(next = view) {
+  const sequence = ++loadSequence;
+  view = next;
+  for (const button of nav.querySelectorAll('button')) {
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  }
+  content.setAttribute('aria-busy', 'true');
+  try {
+    const result = await request('/api/catalog');
+    const history = view === 'orders' && result.profile ? await request('/api/orders') : [];
+    if (sequence !== loadSequence) return;
+    catalog = result;
+    orders = history;
+    document.querySelector('#city').textContent = catalog.city;
+    document.querySelector('#mode').textContent = catalog.demo ? '· демонстрация' : '';
+    render();
+  } catch (error) {
+    if (sequence !== loadSequence) return;
+    content.innerHTML = `<section class="empty"><h2>Не удалось открыть раздел</h2><p>${h(error.message)}</p><button class="button primary" data-go="${view}">Обновить</button></section>`;
+    content.setAttribute('aria-busy', 'false');
+  }
+}
+
+function showOffer(id) {
+  const offer = catalog.offers.find(row => row.id === id);
+  if (!offer) return;
+  const shop = shopFor(offer);
+  dialog.innerHTML = `<button class="close" type="button" aria-label="Закрыть">×</button><div class="food-photo ${h(offer.category)}"><span class="discount">−${offer.discount}%</span></div>
+  <div class="dialog-body"><p class="kicker">${h(shop.name)} · до ${shopTime(shop.closing)}</p><h2 id="dialog-title">${h(offer.name)}</h2>
+  <p>${h(offer.description)} ${offer.grams} г.</p><p class="muted">Аллергены: ${offer.allergens.length ? offer.allergens.map(id => allergens[id].toLowerCase()).join(', ') : 'по карточке заведения не указаны'}.</p>
+  <p>${h(shop.address)} · <a href="${mapLink(shop)}" target="_blank" rel="noopener">карта ↗</a></p>
+  ${catalog.profile ? `<form id="booking-form" data-item="${h(id)}"><label>Количество<select name="quantity">${Array.from({length:Math.min(offer.available,10)},(_,i) => `<option value="${i+1}">${i+1} шт.</option>`).join('')}</select></label>
+  <label>Оплата<select name="payment"><option value="pickup">При получении</option>${catalog.demo ? '<option value="demo_sbp">СБП · без списания</option>' : ''}</select></label>
+  <button class="button primary" type="submit">Забронировать за ${rub(offer.price)}</button><p id="booking-error" role="alert" hidden></p></form>` : `<a class="button primary" href="${botLink()}">Бронь через Telegram ↗</a>`}</div>`;
+  dialog.showModal();
+}
+
+function navigate(next) {
+  window.scrollTo({ top: 0 });
+  load(next);
+}
+
+nav.addEventListener('click', event => {
+  const button = event.target.closest('[data-view]');
+  if (button) navigate(button.dataset.view);
+});
+
+content.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (data.go) navigate(data.go);
+  if (data.category) {
+    category = data.category;
+    content.querySelectorAll('[data-category]').forEach(filter => filter.setAttribute('aria-pressed', String(filter.dataset.category === category)));
+    document.querySelector('#offer-grid').innerHTML = offerCards();
+  }
+  if (data.pin) { selectedMap = data.pin; renderMap(); content.querySelector(`.map-pin[data-pin="${CSS.escape(data.pin)}"]`)?.focus(); }
+  if (data.offer) showOffer(data.offer);
+  if (data.cancel) {
+    button.disabled = true;
+    try { await request('/api/orders/cancel', { method:'POST', body:{ id:data.cancel } }); feedback('Бронь отменена'); await load(); }
+    catch (error) { feedback(error.message, true); button.disabled = false; }
+  }
+});
+
+content.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.target;
+  const data = new FormData(form);
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    if (form.id === 'prefs') await request('/api/profile', { method:'PUT', body:{ allergens:data.getAll('allergens'), categories:data.getAll('categories') } });
+    else await request('/api/subscriptions', { method:'PUT', body:{ shop:form.dataset.shop, threshold:Number(data.get('threshold')) || null } });
+    feedback('Настройки сохранены');
+    await load();
+  } catch (error) { feedback(error.message, true); button.disabled = false; }
+});
+
+dialog.addEventListener('click', event => {
+  if (event.target === dialog || event.target.closest('.close')) dialog.close();
+});
+dialog.addEventListener('change', event => {
+  const form = event.target.closest('form');
+  const offer = catalog.offers.find(row => row.id === form?.dataset.item);
+  if (offer) {
+    form.querySelector('button').textContent = `Забронировать за ${rub(offer.price * Number(form.elements.quantity.value))}`;
+    delete form.dataset.request;
+  }
+});
+dialog.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.target;
+  const offer = catalog.offers.find(row => row.id === form.dataset.item);
+  const data = new FormData(form);
+  const errorNode = form.querySelector('#booking-error');
+  const button = form.querySelector('button');
+  errorNode.hidden = true;
+  button.disabled = true;
+  form.dataset.request ||= crypto.randomUUID();
+  try {
+    await request('/api/orders', { method:'POST', body:{ item:offer.id, quantity:Number(data.get('quantity')), expected:offer.price, requestId:form.dataset.request, payment:data.get('payment') } });
+    dialog.close();
+    feedback('Бронь создана');
+    navigate('orders');
+  } catch (error) {
+    if (error.status === 409) { dialog.close(); await load(); feedback(error.message, true); return; }
+    errorNode.textContent = error.message;
+    errorNode.hidden = false;
+    button.disabled = false;
+  }
+});
+
+document.querySelector('#location').addEventListener('click', () => {
+  if (!catalog?.profile) return feedback('Для геопоиска откройте витрину через Telegram', true);
+  const accept = async (lat, lon) => {
+    try { distances = await request('/api/nearby', { method:'POST', body:{ lat, lon } }); feedback('Точки отсортированы по расстоянию'); await load(); }
+    catch (error) { feedback(error.message, true); }
+  };
+  const fail = () => feedback('Геопозиция недоступна. Выберите точку на карте.', true);
+  if (telegram?.LocationManager && telegram?.initData) {
+    telegram.LocationManager.init(() => {
+      if (telegram.LocationManager.isLocationAvailable) telegram.LocationManager.getLocation(location => location ? accept(location.latitude,location.longitude) : fail());
+      else fail();
+    });
+  } else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(({ coords }) => accept(coords.latitude,coords.longitude), fail, { timeout:8000 });
+  else fail();
+});
+
+load();

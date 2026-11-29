@@ -1,0 +1,35 @@
+export const categories = { bakery: 'Выпечка', savory: 'Сытное', dessert: 'Десерты' };
+export const allergens = { gluten: 'Глютен', milk: 'Молоко', eggs: 'Яйца', nuts: 'Орехи', fish: 'Рыба', soy: 'Соя', sesame: 'Кунжут' };
+export const orderStates = { reserved: 'Забронирован', demo_paid: 'Демо-оплата', picked_up: 'Выдан', expired: 'Истёк', cancelled: 'Отменён' };
+const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
+const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const clock = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
+const escaped = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const h = value => String(value ?? '').replace(/[&<>"']/g, char => escaped[char]);
+export const rub = value => money.format(value);
+export const number = value => decimal.format(value);
+export const time = value => clock.format(value);
+export const shopTime = value => `${String(Math.floor(value)).padStart(2,'0')}:${String(Math.round((value % 1) * 60)).padStart(2,'0')}`;
+export const mapLink = ({ lat, lon }) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
+
+export async function api(path, { method = 'GET', body, headers = {} } = {}) {
+  const response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.error || 'Не удалось выполнить запрос');
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+let feedbackTimer;
+export function feedback(message, error = false) {
+  const node = document.querySelector('#feedback');
+  node.textContent = message;
+  node.hidden = false;
+  node.classList.toggle('error', error);
+  clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => { node.hidden = true; }, 5500);
+}
