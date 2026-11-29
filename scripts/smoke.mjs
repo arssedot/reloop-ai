@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const origin = process.argv[2] || 'http://127.0.0.1:3000';
+const get = (path, method = 'GET') => fetch(new URL(path, origin), { method, signal: AbortSignal.timeout(3000) });
+
+async function waitForHealth() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      if ((await get('/healthz')).ok) return;
+    } catch (error) {
+      if (attempt === 19) throw error;
+    }
+    await delay(500);
+  }
+  throw new Error('Сервер не прошёл проверку /healthz');
+}
+
+await waitForHealth();
+const [storefront, dashboard, api, asset] = await Promise.all([
+  get('/'), get('/business'), get('/api/catalog'), get('/food.png', 'HEAD'),
+]);
+for (const response of [storefront, dashboard, api, asset]) assert.equal(response.status, 200, response.url);
+assert.match(await storefront.text(), /ReLoop AI/);
+assert.match(await dashboard.text(), /кабинет кофейни/i);
+assert.match(asset.headers.get('content-type'), /^image\/png$/);
+const catalog = await api.json();
+assert.equal(catalog.demo, true);
+assert.equal(catalog.shops.length, 3);
+console.log('ReLoop AI: health, storefront, business dashboard, images and demo catalog OK');

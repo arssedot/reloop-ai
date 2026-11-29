@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ALLERGENS, CATEGORIES, distanceKm, moscowTime, quote } from './pricing.mjs';
+import { ALLERGENS, CATEGORIES, distanceKm, fitDemand, moscowTime, quote } from './pricing.mjs';
 
 export class AppError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -62,7 +62,7 @@ export function openStore(path, { demo = false, catalogPath } = {}) {
     CREATE INDEX IF NOT EXISTS booking_user ON booking(user,created);
   `);
   if (demo || catalogPath) {
-    const file = catalogPath || new URL('./catalog.json', import.meta.url);
+    const file = catalogPath || new URL('../fixtures/catalog.json', import.meta.url);
     const { shops, items } = catalogRows(JSON.parse(readFileSync(file, 'utf8')));
     transaction(db, () => {
       const addShop = db.prepare('INSERT INTO shop(id,name,address,lat,lon,closing) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,address=excluded.address,lat=excluded.lat,lon=excluded.lon,closing=excluded.closing');
@@ -114,9 +114,9 @@ export function offersAt(db, now, demo) {
   const offers = items.map(item => {
     const shop = byId.get(item.shop);
     const signals = { rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0 };
-    const samples = history.all(item.id);
-    const estimate = quote(item, shop, time, samples, signals);
-    const ladder = [6, 3.5, 1.5].map(hours => ({ hour: shop.closing - hours, ...quote(item, shop, { ...time, hour: shop.closing - hours }, samples, signals) }));
+    const predict = fitDemand(history.all(item.id));
+    const estimate = quote(item, shop, time, predict, signals);
+    const ladder = [6, 3.5, 1.5].map(hours => ({ hour: shop.closing - hours, ...quote(item, shop, { ...time, hour: shop.closing - hours }, predict, signals) }));
     return { id: item.id, name: item.name, category: item.category, description: item.description, allergens: JSON.parse(item.allergens), grams: item.grams,
       original: item.price, shop: shop.id, ...estimate, onHand: item.stock, reserved: item.reserved, floor: item.floor, ladder };
   });

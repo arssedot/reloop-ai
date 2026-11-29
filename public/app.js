@@ -77,6 +77,13 @@ function checkboxes(options, values, name) {
   return Object.entries(options).map(([id,label]) => `<label class="option"><input name="${name}" value="${id}" type="checkbox" ${values.includes(id) ? 'checked' : ''}> ${label}</label>`).join('');
 }
 
+function thresholdOptions(saved) {
+  const values = new Set([15, 25, 30, 35, 40, 45, 50]);
+  if (saved !== undefined) values.add(saved);
+  return [...values].sort((a, b) => a - b).map(value =>
+    `<option value="${value}" ${saved === value ? 'selected' : ''}>от ${value}%</option>`).join('');
+}
+
 function renderProfile() {
   const profile = catalog.profile;
   content.innerHTML = `<section class="page"><p class="kicker">Предпочтения и уведомления</p><h1>Мой профиль</h1>
@@ -85,7 +92,7 @@ function renderProfile() {
     <fieldset><legend>Любимые категории</legend><div class="choices">${checkboxes(categories, profile.categories, 'categories')}</div></fieldset>
     <p class="muted">При аллергии уточняйте состав и возможность контакта с аллергенами у заведения.</p><button class="button primary" type="submit">Сохранить</button></form>
     <section class="panel settings"><h2>Радар скидок</h2><p class="muted">Выберите до пяти точек и порог скидки. Для уведомлений нажмите «Старт» в <a href="${botLink()}">Telegram-боте</a>.</p>
-    ${catalog.shops.map(shop => { const subscription = profile.subscriptions.find(s => s.shop === shop.id); return `<form class="subscription" data-shop="${h(shop.id)}"><label>${h(shop.name)}<select name="threshold"><option value="">Выключено</option>${[15,25,30,35,40,45,50].map(value => `<option value="${value}" ${subscription?.threshold === value ? 'selected' : ''}>от ${value}%</option>`).join('')}</select></label><button class="button outline" type="submit">Сохранить</button></form>`; }).join('')}</section></div>` : signin()}</section>`;
+    ${catalog.shops.map(shop => { const subscription = profile.subscriptions.find(s => s.shop === shop.id); return `<form class="subscription" data-shop="${h(shop.id)}"><label>${h(shop.name)}<select name="threshold"><option value="">Выключено</option>${thresholdOptions(subscription?.threshold)}</select></label><button class="button outline" type="submit">Сохранить</button></form>`; }).join('')}</section></div>` : signin()}</section>`;
 }
 
 function render() {
@@ -105,7 +112,7 @@ async function load(next = view) {
   content.setAttribute('aria-busy', 'true');
   try {
     const result = await request('/api/catalog');
-    const history = view === 'orders' && result.profile ? await request('/api/orders') : [];
+    const history = next === 'orders' && result.profile ? await request('/api/orders') : [];
     if (sequence !== loadSequence) return;
     catalog = result;
     orders = history;
@@ -177,7 +184,10 @@ content.addEventListener('submit', async event => {
 });
 
 dialog.addEventListener('click', event => {
-  if (event.target === dialog || event.target.closest('.close')) dialog.close();
+  if (dialog.getAttribute('aria-busy') !== 'true' && (event.target === dialog || event.target.closest('.close'))) dialog.close();
+});
+dialog.addEventListener('cancel', event => {
+  if (dialog.getAttribute('aria-busy') === 'true') event.preventDefault();
 });
 dialog.addEventListener('change', event => {
   const form = event.target.closest('form');
@@ -193,9 +203,11 @@ dialog.addEventListener('submit', async event => {
   const offer = catalog.offers.find(row => row.id === form.dataset.item);
   const data = new FormData(form);
   const errorNode = form.querySelector('#booking-error');
-  const button = form.querySelector('button');
+  const controls = dialog.querySelectorAll('button, select');
+  if (!offer || dialog.getAttribute('aria-busy') === 'true') return;
   errorNode.hidden = true;
-  button.disabled = true;
+  dialog.setAttribute('aria-busy', 'true');
+  controls.forEach(control => { control.disabled = true; });
   form.dataset.request ||= crypto.randomUUID();
   try {
     await request('/api/orders', { method:'POST', body:{ item:offer.id, quantity:Number(data.get('quantity')), expected:offer.price, requestId:form.dataset.request, payment:data.get('payment') } });
@@ -206,7 +218,9 @@ dialog.addEventListener('submit', async event => {
     if (error.status === 409) { dialog.close(); await load(); feedback(error.message, true); return; }
     errorNode.textContent = error.message;
     errorNode.hidden = false;
-    button.disabled = false;
+  } finally {
+    dialog.removeAttribute('aria-busy');
+    controls.forEach(control => { control.disabled = false; });
   }
 });
 

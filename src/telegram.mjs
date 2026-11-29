@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
 
 export function secretMatches(received, expected) {
   if (typeof received !== 'string' || !expected) return false;
@@ -44,22 +43,4 @@ export async function botRequest(token, method, body) {
 
 export function webAppButton(url) {
   return { text: 'Открыть витрину', web_app: { url } };
-}
-
-async function setup() {
-  const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_WEBHOOK_SECRET: secret, PUBLIC_URL: publicUrl, TELEGRAM_BOT_USERNAME: username = 'reloopaibot' } = process.env;
-  const url = new URL(publicUrl || 'http://localhost');
-  if (!/^\d+:[\w-]+$/.test(token || '') || !/^[\w-]{24,256}$/.test(secret || '') || url.protocol !== 'https:' || url.href !== `${url.origin}/`) {
-    throw new Error('Нужны TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET и корневой HTTPS-адрес PUBLIC_URL');
-  }
-  const bot = await botRequest(token, 'getMe', {});
-  if (bot.username?.toLowerCase() !== username.toLowerCase()) throw new Error('Токен принадлежит другому боту');
-  await botRequest(token, 'setWebhook', { url: `${url.origin}/api/telegram/webhook`, secret_token: secret, allowed_updates: ['message'] });
-  await botRequest(token, 'setChatMenuButton', { menu_button: { type: 'web_app', ...webAppButton(url.href) } });
-  const webhook = await botRequest(token, 'getWebhookInfo', {});
-  console.log(`@${bot.username}: ${webhook.url}`);
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  setup().catch(error => { console.error(error.message); process.exitCode = 1; });
 }

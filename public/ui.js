@@ -9,7 +9,10 @@ export const h = value => String(value ?? '').replace(/[&<>"']/g, char => escape
 export const rub = value => money.format(value);
 export const number = value => decimal.format(value);
 export const time = value => clock.format(value);
-export const shopTime = value => `${String(Math.floor(value)).padStart(2,'0')}:${String(Math.round((value % 1) * 60)).padStart(2,'0')}`;
+export function shopTime(value) {
+  const minutes = Math.floor(value * 60 + 1e-9);
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
 export const mapLink = ({ lat, lon }) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
 
 export async function api(path, { method = 'GET', body, headers = {} } = {}) {

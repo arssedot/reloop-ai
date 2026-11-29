@@ -3,19 +3,18 @@ export const CATEGORIES = ['bakery', 'savory', 'dessert'];
 
 export function moscowTime(now) {
   const local = new Date(now + 3 * 3600000);
-  return { day: local.toISOString().slice(0, 10), weekday: local.getUTCDay(), hour: local.getUTCHours() + local.getUTCMinutes() / 60 };
+  const elapsed = local.getTime() - Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  return { day: local.toISOString().slice(0, 10), weekday: local.getUTCDay(), hour: elapsed / 3600000 };
 }
 
 function features({ weekday, rain, event, hours }) {
   return [1, weekday === 0 || weekday === 6 ? 1 : 0, rain ? 1 : 0, event ? 1 : 0, Math.min(8, hours) / 8];
 }
 
-export function forecast(history, input) {
-  if (input.hours <= 0) return { demand: 0, source: history.length >= 12 ? 'model' : 'baseline' };
+export function fitDemand(history) {
   if (history.length < 12) {
-    const hourly = history.reduce((sum, row) => sum + row.sold / Math.max(row.hours, 0.5), 0) / (history.length || 1);
-    const demand = (history.length ? hourly : 0.65) * input.hours;
-    return { demand: Math.round(demand), source: 'baseline' };
+    const hourly = history.length ? history.reduce((sum, row) => sum + row.sold / Math.max(row.hours, 0.5), 0) / history.length : 0.65;
+    return ({ hours }) => ({ demand: Math.round(hourly * Math.max(0, hours)), source: 'baseline' });
   }
   const samples = history.map(row => ({ x: features(row), y: Math.log1p(row.sold) }));
   const weights = [0, 0, 0, 0, 0];
@@ -27,14 +26,17 @@ export function forecast(history, input) {
     }
     weights.forEach((value, i) => { weights[i] -= 0.16 * (gradient[i] / samples.length + (i ? 0.025 * value : 0)); });
   }
-  const x = features(input);
-  const demand = Math.expm1(weights.reduce((total, weight, i) => total + weight * x[i], 0));
-  return { demand: Math.max(0, Math.round(demand)), source: 'model' };
+  return input => {
+    if (input.hours <= 0) return { demand: 0, source: 'model' };
+    const x = features(input);
+    const demand = Math.expm1(weights.reduce((total, weight, i) => total + weight * x[i], 0));
+    return { demand: Math.max(0, Math.round(demand)), source: 'model' };
+  };
 }
 
-export function quote(item, shop, time, history, signals = {}) {
+export function quote(item, shop, time, predict, signals = {}) {
   const hours = Math.max(0, shop.closing - time.hour);
-  const { demand, source } = forecast(history, { ...signals, weekday: time.weekday, hours });
+  const { demand, source } = predict({ ...signals, weekday: time.weekday, hours });
   const stock = Math.max(0, item.stock - item.reserved);
   const surplus = Math.max(0, stock - demand);
   let discount = 0;
@@ -43,7 +45,8 @@ export function quote(item, shop, time, history, signals = {}) {
     if (signals.nearby >= 5 && hours > 1.5) discount = Math.max(15, discount - 5);
     discount = Math.min(discount, Math.floor(100 * (item.price - item.floor) / item.price));
   }
-  return { stock, demand, surplus, source, discount, price: Math.max(item.floor, Math.round(item.price * (100 - discount) / 100)), hours };
+  const price = Math.max(item.floor, Math.round(item.price * (100 - discount) / 100));
+  return { stock, demand, surplus, source, discount: price < item.price ? discount : 0, price, hours };
 }
 
 export function distanceKm(a, b) {

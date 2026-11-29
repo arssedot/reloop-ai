@@ -1,6 +1,11 @@
 .git
+.github
 .env*
 data/
 *.sqlite*
 catalog.local.json
 node_modules/
+docs/
+test/
+README.md
+*.log

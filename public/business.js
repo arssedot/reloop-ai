@@ -3,6 +3,7 @@ import { api, feedback, h, number, orderStates, rub, shopTime, time } from './ui
 const dashboard = document.querySelector('#dashboard');
 const logout = document.querySelector('#logout');
 let key = '', currentShop = '', report;
+let loadSequence = 0;
 const request = (path, options = {}) => api(`/api/business/${path}`, { ...options, headers: key ? { Authorization:`Bearer ${key}` } : {} });
 
 function login(message = '') {
@@ -35,12 +36,21 @@ function render() {
 }
 
 async function load(message) {
+  const sequence = ++loadSequence;
   dashboard.setAttribute('aria-busy','true');
-  try { report = await request('dashboard'); render(); }
+  try {
+    const result = await request('dashboard');
+    if (sequence !== loadSequence) return;
+    report = result;
+    render();
+  }
   catch (error) {
+    if (sequence !== loadSequence) return;
     if (error.status === 401) { key = ''; login(message || ''); }
     else dashboard.innerHTML = `<section class="empty"><h2>Кабинет недоступен</h2><p>${h(error.message)}</p><button class="button primary" id="refresh">Обновить</button></section>`;
-  } finally { dashboard.setAttribute('aria-busy','false'); }
+  } finally {
+    if (sequence === loadSequence) dashboard.setAttribute('aria-busy','false');
+  }
 }
 
 dashboard.addEventListener('submit', async event => {

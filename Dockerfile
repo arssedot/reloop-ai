@@ -1,9 +1,17 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-RUN mkdir data && chown node:node data
-COPY package.json catalog.json *.mjs *.html *.js style.css brand.png food.png ./
-ENV HOST=0.0.0.0 PORT=3000 DB_PATH=data/reloop.sqlite DEMO_MODE=0
+
+COPY package.json ./
+COPY src/ ./src/
+COPY public/ ./public/
+COPY fixtures/ ./fixtures/
+COPY scripts/setup-telegram.mjs ./scripts/
+RUN install -d -o node -g node /app/data
+
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 USER node
 EXPOSE 3000
 VOLUME ["/app/data"]
-CMD ["node", "server.mjs"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+CMD ["node", "src/main.mjs"]

@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+import { AppError, requireValue } from './store.mjs';
+
+const files = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/business', ['business.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],
+  ['/business.js', ['business.js', 'application/javascript; charset=utf-8']],
+  ['/ui.js', ['ui.js', 'application/javascript; charset=utf-8']],
+  ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/food.png', ['assets/food.png', 'image/png']],
+  ['/brand.png', ['assets/brand.png', 'image/png']],
+]);
+
+export function json(response, data, status = 200) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(data));
+}
+
+export async function body(request) {
+  requireValue(/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || ''), 'Требуется JSON', 415);
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > 131072) throw new AppError(413, 'Слишком большой запрос');
+    chunks.push(chunk);
+  }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks));
+    requireValue(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+    return parsed;
+  } catch { throw new AppError(400, 'Некорректный JSON'); }
+}
+
+export function staticContent() {
+  return new Map([...files].map(([route, [name, type]]) => [route, {
+    type, data: readFileSync(new URL(`../public/${name}`, import.meta.url)),
+  }]));
+}

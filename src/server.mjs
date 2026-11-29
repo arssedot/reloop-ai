@@ -1,39 +1,10 @@
 import { createServer } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { body, json, staticContent } from './http.mjs';
+import { posUpdate } from './pos.mjs';
 import { ALLERGENS, CATEGORIES, distanceKm } from './pricing.mjs';
 import { AppError, bookingList, canSee, flags, idValid, integer, matches, nearbyShops, offersAt, openStore, publicOffer, readProfile, requireValue, transaction } from './store.mjs';
 import { botRequest, secretMatches, verifyInitData, webAppButton } from './telegram.mjs';
-
-const files = new Map([
-  ['/', ['index.html','text/html; charset=utf-8']], ['/business', ['business.html','text/html; charset=utf-8']],
-  ['/app.js', ['app.js','application/javascript; charset=utf-8']], ['/business.js', ['business.js','application/javascript; charset=utf-8']],
-  ['/ui.js', ['ui.js','application/javascript; charset=utf-8']], ['/style.css', ['style.css','text/css; charset=utf-8']],
-  ['/food.png', ['food.png','image/png']], ['/brand.png', ['brand.png','image/png']]
-]);
-
-function json(response, data, status = 200) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(JSON.stringify(data));
-}
-
-async function body(request) {
-  requireValue(/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || ''), 'Требуется JSON', 415);
-  const chunks = [];
-  let length = 0;
-  for await (const chunk of request) {
-    length += chunk.length;
-    if (length > 131072) throw new AppError(413, 'Слишком большой запрос');
-    chunks.push(chunk);
-  }
-  try {
-    const parsed = JSON.parse(Buffer.concat(chunks));
-    requireValue(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
-    return parsed;
-  } catch { throw new AppError(400, 'Некорректный JSON'); }
-}
 
 function getIdentity(request, response, config, now) {
   const init = request.headers['x-telegram-init-data'];
@@ -49,52 +20,11 @@ function getIdentity(request, response, config, now) {
   return `demo:${id}`;
 }
 
-function posUpdate(db, input, now) {
-  const { id, shop, observedAt, stock = [], samples = [], purchases = [], rain, event } = input;
-  const observed = Date.parse(observedAt);
-  requireValue(idValid(id) && idValid(shop) && Number.isFinite(observed) && observed <= now + 300000 &&
-    Array.isArray(stock) && stock.length <= 200 && Array.isArray(samples) && samples.length <= 400 && Array.isArray(purchases) && purchases.length <= 400 &&
-    [rain, event].every(value => value === undefined || typeof value === 'boolean'), 'Некорректное событие POS');
-  const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return transaction(db, () => {
-    const existing = db.prepare('SELECT digest FROM receipt WHERE event=?').get(id);
-    if (existing) {
-      requireValue(existing.digest === digest, 'Событие с таким ID уже имеет другое содержимое', 409);
-      return { duplicate: true, updated: 0 };
-    }
-    requireValue(db.prepare('SELECT 1 FROM shop WHERE id=?').get(shop), 'Точка не найдена', 404);
-    const itemBelongs = db.prepare('SELECT 1 FROM item WHERE id=? AND shop=?');
-    const update = db.prepare('UPDATE item SET stock=?,observed=? WHERE id=? AND shop=? AND observed<?');
-    const insert = db.prepare('INSERT OR IGNORE INTO history VALUES (?,?,?,?,?,?,?)');
-    let updated = 0;
-    for (const row of stock) {
-      requireValue(row && idValid(row.item) && integer(row.quantity, 0, 10000) && itemBelongs.get(row.item, shop), 'Некорректная строка остатков');
-      updated += update.run(row.quantity, observed, row.item, shop, observed).changes;
-    }
-    for (const row of samples) {
-      requireValue(row && idValid(row.item) && idValid(row.id) && itemBelongs.get(row.item, shop) && integer(row.weekday, 0, 6) &&
-        typeof row.rain === 'boolean' && typeof row.event === 'boolean' && Number.isFinite(row.hours) && row.hours > 0 && row.hours <= 8 && integer(row.sold, 0, 10000), 'Некорректная строка истории');
-      insert.run(row.item, row.id, row.weekday, Number(row.rain), Number(row.event), row.hours, row.sold);
-    }
-    const purchase = db.prepare('INSERT OR IGNORE INTO full_price VALUES (?,?,?)');
-    for (const row of purchases) {
-      requireValue(row && typeof row.user === 'string' && /^tg:[1-9]\d{0,15}$/.test(row.user) && typeof row.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.day), 'Некорректная запись покупки');
-      purchase.run(row.user, shop, row.day);
-    }
-    if (rain !== undefined || event !== undefined) {
-      db.prepare('UPDATE shop SET rain=COALESCE(?,rain),event=COALESCE(?,event),observed=? WHERE id=? AND observed<?')
-        .run(rain === undefined ? null : Number(rain), event === undefined ? null : Number(event), observed, shop, observed);
-    }
-    db.prepare('INSERT INTO receipt VALUES (?,?)').run(id,digest);
-    return { duplicate: false, updated };
-  });
-}
-
 export function createApp(config) {
-  const db = openStore(config.dbPath, config);
   const clock = config.clock || Date.now;
   const callBot = config.callBot || ((method, parameters) => botRequest(config.token, method, parameters));
-  const content = new Map([...files].map(([route, [name,type]]) => [route, { type, data: readFileSync(new URL(name, import.meta.url)) }]));
+  const content = staticContent();
+  const db = openStore(config.dbPath, config);
   const lookup = (id, now, user) => bookingList(db, now, user, id)[0];
 
   async function handle(request, response) {
@@ -109,7 +39,10 @@ export function createApp(config) {
       response.writeHead(200, { 'Content-Type': type, 'Cache-Control': type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache' });
       return response.end(method === 'HEAD' ? undefined : data);
     }
-    if (method === 'GET' && pathname === '/healthz') return json(response, { ok: true });
+    if (method === 'GET' && pathname === '/healthz') {
+      db.prepare('SELECT 1 FROM shop LIMIT 1').get();
+      return json(response, { ok: true });
+    }
     if (method === 'POST' && pathname === '/api/pos/events') {
       requireValue(secretMatches(request.headers.authorization, config.posKey && `Bearer ${config.posKey}`), 'Требуется ключ POS', 401);
       return json(response, posUpdate(db, await body(request), now));
@@ -118,9 +51,13 @@ export function createApp(config) {
       requireValue(config.token && config.publicUrl && secretMatches(request.headers['x-telegram-bot-api-secret-token'], config.webhookSecret), 'Неверный секрет Telegram', 401);
       const { message } = await body(request);
       const text = message?.text;
-      if (message?.chat?.type === 'private' && Number.isSafeInteger(message.from?.id) && Number.isSafeInteger(message.chat.id) && typeof text === 'string' && /^\/(start|help)(?:@\w+)?(?:\s|$)/i.test(text)) {
+      const command = typeof text === 'string' && /^\/(start|help)(?:@\w+)?(?:\s|$)/i.exec(text)?.[1].toLowerCase();
+      if (message?.chat?.type === 'private' && Number.isSafeInteger(message.from?.id) && message.from.id > 0 && Number.isSafeInteger(message.chat.id) && command) {
         db.prepare('INSERT OR REPLACE INTO bot_chat VALUES (?,?)').run(`tg:${message.from.id}`, String(message.chat.id));
-        await callBot('sendMessage', { chat_id: message.chat.id, text: 'Найдите выпечку и десерты со скидкой и забронируйте самовывоз.', reply_markup: { inline_keyboard: [[webAppButton(config.publicUrl)]] } });
+        const reply = command === 'help'
+          ? 'Откройте витрину, выберите блюдо и количество. Код для самовывоза появится в разделе «Заказы». При получении покажите код на кассе. Настройки уведомлений находятся в профиле.'
+          : 'Найдите выпечку и десерты со скидкой и забронируйте самовывоз.';
+        await callBot('sendMessage', { chat_id: message.chat.id, text: reply, reply_markup: { inline_keyboard: [[webAppButton(config.publicUrl)]] } });
       }
       return json(response, { ok: true });
     }
@@ -142,15 +79,18 @@ export function createApp(config) {
       }
       if (method === 'POST' && pathname === '/api/business/pickup') {
         const { id } = await body(request);
-        requireValue(idValid(id));
+        requireValue(typeof id === 'string' && /^[a-f0-9]{12}$/i.test(id), 'Введите 12-значный код брони');
+        const code = id.toUpperCase();
         transaction(db, () => {
-          const order = db.prepare('SELECT * FROM booking WHERE id=?').get(id);
+          const order = db.prepare('SELECT * FROM booking WHERE id=?').get(code);
           requireValue(order, 'Бронь не найдена', 404);
           if (order.state === 'picked_up') return;
-          requireValue(['reserved','demo_paid'].includes(order.state) && order.expires > now, 'Бронь больше не действует', 409);
-          const changed = db.prepare('UPDATE item SET stock=stock-? WHERE id=? AND stock>=?').run(order.quantity, order.item, order.quantity);
+          const collectedAt = clock();
+          requireValue(['reserved','demo_paid'].includes(order.state) && order.expires > collectedAt, 'Бронь больше не действует', 409);
+          const changed = db.prepare('UPDATE item SET stock=stock-?,observed=MAX(observed,?) WHERE id=? AND stock>=?')
+            .run(order.quantity, collectedAt, order.item, order.quantity);
           requireValue(changed.changes, 'Уточните фактический остаток перед выдачей', 409);
-          db.prepare("UPDATE booking SET state='picked_up' WHERE id=?").run(id);
+          db.prepare("UPDATE booking SET state='picked_up' WHERE id=?").run(code);
         });
         return json(response, { ok: true });
       }
@@ -198,28 +138,30 @@ export function createApp(config) {
       const { item, quantity, requestId, expected, payment } = await body(request);
       requireValue(idValid(item) && idValid(requestId) && integer(quantity, 1, 10) && integer(expected, 1, 100000) &&
         (payment === 'pickup' || (config.demo && payment === 'demo_sbp')));
+      const bookedAt = clock();
       const id = transaction(db, () => {
         const replay = db.prepare('SELECT id,item,quantity,price,payment FROM booking WHERE user=? AND request=?').get(user, requestId);
         if (replay) {
           requireValue(replay.item === item && replay.quantity === quantity && replay.price === expected && replay.payment === payment, 'Этот запрос уже использован', 409);
           return replay.id;
         }
-        const { offers, time } = offersAt(db, now, config.demo);
+        const { offers, time } = offersAt(db, bookedAt, config.demo);
         const offer = offers.find(row => row.id === item);
         requireValue(offer && offer.discount && offer.surplus >= quantity && canSee(db, user, offer.shop, time.day) && matches(offer, readProfile(db, user)), 'Предложение больше недоступно в таком количестве', 409);
         requireValue(offer.price === expected, 'Цена изменилась. Обновите предложение перед бронью', 409);
         const id = randomBytes(6).toString('hex').toUpperCase();
-        const expires = now + Math.min(45 * 60000, offer.hours * 3600000);
+        const expires = bookedAt + Math.min(45 * 60000, offer.hours * 3600000);
         db.prepare('INSERT INTO booking VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(id,user,item,quantity,offer.price,offer.original,offer.grams,payment === 'demo_sbp' ? 'demo_paid' : 'reserved',now,Math.round(expires),requestId,payment);
+          .run(id,user,item,quantity,offer.price,offer.original,offer.grams,payment === 'demo_sbp' ? 'demo_paid' : 'reserved',bookedAt,Math.round(expires),requestId,payment);
         return id;
       });
-      return json(response, lookup(id, now, user), 201);
+      return json(response, lookup(id, bookedAt, user), 201);
     }
     if (method === 'POST' && pathname === '/api/orders/cancel') {
       const { id } = await body(request);
       requireValue(idValid(id));
-      const result = db.prepare("UPDATE booking SET state='cancelled' WHERE id=? AND user=? AND state IN ('reserved','demo_paid','cancelled') AND expires>?").run(id,user,now);
+      const result = db.prepare(`UPDATE booking SET state='cancelled' WHERE id=? AND user=?
+        AND (state='cancelled' OR (state IN ('reserved','demo_paid') AND expires>?))`).run(id, user, clock());
       requireValue(result.changes, 'Бронь больше не действует', 409);
       return json(response, { ok: true });
     }
@@ -264,20 +206,4 @@ export function createApp(config) {
   }
   server.on('close', () => db.close());
   return { server, notify };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const env = process.env;
-  const config = { demo: env.DEMO_MODE !== '0', dbPath: env.DB_PATH === ':memory:' ? env.DB_PATH : resolve(env.DB_PATH || 'data/reloop.sqlite'), catalogPath: env.CATALOG_FILE || undefined,
-    token: env.TELEGRAM_BOT_TOKEN, webhookSecret: env.TELEGRAM_WEBHOOK_SECRET, publicUrl: env.PUBLIC_URL, adminKey: env.ADMIN_KEY, posKey: env.POS_KEY,
-    username: env.TELEGRAM_BOT_USERNAME || 'reloopaibot', city: env.CITY };
-  if (!config.demo && (!config.token || !/^[\w-]{24,256}$/.test(config.webhookSecret || '') || !config.adminKey || config.adminKey.length < 24 ||
-    (config.posKey && config.posKey.length < 24) || !config.publicUrl || !/^https:\/\//.test(config.publicUrl))) {
-    console.error('Для пилота нужны токен Telegram, секрет вебхука, ADMIN_KEY и публичный HTTPS-адрес. Длина ключей от 24 символов.');
-    process.exit(1);
-  }
-  const host = env.HOST || '127.0.0.1';
-  const port = Number(env.PORT || 3000);
-  const { server } = createApp(config);
-  server.listen(port, host, () => console.log(`ReLoop AI · http://${host}:${port} · ${config.demo ? 'демо' : 'пилот'}`));
 }

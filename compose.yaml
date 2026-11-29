@@ -1,0 +1,19 @@
+services:
+  reloop:
+    build: .
+    ports:
+      - '127.0.0.1:${RELOOP_PORT:-3000}:3000'
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+    volumes:
+      - data:/app/data
+    read_only: true
+    init: true
+    restart: unless-stopped
+
+volumes:
+  data:

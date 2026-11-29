@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { once } from 'node:events';
 import { test } from 'node:test';
-import { quote, forecast } from './pricing.mjs';
-import { createApp } from './server.mjs';
-import { verifyInitData } from './telegram.mjs';
+import { fitDemand, quote } from '../src/pricing.mjs';
+import { createApp } from '../src/server.mjs';
+import { verifyInitData } from '../src/telegram.mjs';
+
+const catalogPath = new URL('../fixtures/catalog.json', import.meta.url);
 
 const at = Date.parse('2026-11-29T15:30:00Z');
 const token = 'test-fixture';
@@ -26,31 +28,23 @@ async function fixture(t, options = {}) {
   const botCalls = [];
   const { server, notify } = createApp({ demo:true, dbPath:':memory:', username:'reloopaibot', posKey, clock:() => now, alerts:false,
     callBot:async (method, fields) => { botCalls.push({ method, ...fields }); }, ...options });
-  t.after(() => server.emit('close'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
   function client(headers = {}) {
     let cookie = '';
-    return (path, send = {}) => new Promise(resolve => {
-      const request = Readable.from(send.body ? [Buffer.from(JSON.stringify(send.body))] : []);
-      request.url = path;
-      request.method = send.method || 'GET';
-      request.headers = Object.fromEntries(Object.entries(headers).map(([name,value]) => [name.toLowerCase(),value]));
-      if (cookie) request.headers.cookie = cookie;
-      if (send.body) request.headers['content-type'] = 'application/json';
-      const result = { status:200, headers:{}, headersSent:false,
-        setHeader(name,value) { this.headers[name.toLowerCase()] = value; },
-        writeHead(status, fields) {
-          this.status = status;
-          this.headersSent = true;
-          for (const [name,value] of Object.entries(fields)) this.setHeader(name,value);
-        },
-        end(payload) {
-          cookie = this.headers['set-cookie']?.split(';')[0] || cookie;
-          const text = payload?.toString();
-          resolve({ status:this.status, data:this.headers['content-type']?.includes('json') ? JSON.parse(text) : text });
-        }
-      };
-      server.emit('request', request, result);
-    });
+    return async (path, { method = 'GET', body } = {}) => {
+      const response = await fetch(`${base}${path}`, {
+        method,
+        headers: { ...headers, ...(cookie && { Cookie: cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie;
+      const isJson = response.headers.get('content-type')?.includes('application/json');
+      const data = await (isJson ? response.json() : response.text());
+      return { status: response.status, data };
+    };
   }
   return { client, advance:ms => { now += ms; }, notify, botCalls };
 }
@@ -58,14 +52,17 @@ async function fixture(t, options = {}) {
 test('Прогноз и ступени скидок сохраняют нижнюю границу цены', () => {
   const item = { stock:20, reserved:2, price:300, floor:170 };
   const shop = { closing:22 };
-  assert.equal(quote(item, shop, { weekday:2, hour:16 }, []).discount,15);
-  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, []).discount,30);
-  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, [], { nearby:5 }).discount,25);
-  assert.equal(quote(item, shop, { weekday:2, hour:20.5 }, []).discount,43);
-  assert.equal(quote(item, shop, { weekday:2, hour:22 }, []).discount,0);
+  const baseline = fitDemand([]);
+  assert.equal(quote(item, shop, { weekday:2, hour:16 }, baseline).discount,15);
+  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline).discount,30);
+  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline, { nearby:5 }).discount,25);
+  assert.equal(quote(item, shop, { weekday:2, hour:20.5 }, baseline).discount,43);
+  assert.equal(quote(item, shop, { weekday:2, hour:22 }, baseline).discount,0);
+  assert.equal(quote({ ...item, price:2, floor:1 }, shop, { weekday:2, hour:16 }, baseline).discount,0);
   const rows = Array.from({length:24},(_,i) => ({ weekday:i%7, rain:i%2, event:false, hours:4, sold:i%2 ? 2 : 8 }));
-  const dry = forecast(rows, { weekday:2, rain:false, hours:4 });
-  const rainy = forecast(rows, { weekday:2, rain:true, hours:4 });
+  const predict = fitDemand(rows);
+  const dry = predict({ weekday:2, rain:false, hours:4 });
+  const rainy = predict({ weekday:2, rain:true, hours:4 });
   assert.equal(dry.source,'model');
   assert.ok(dry.demand > rainy.demand);
 });
@@ -85,8 +82,10 @@ test('Демо: бронь, идемпотентный повтор, защит�
   const buyer = client();
   const other = client();
   const admin = client();
+  assert.deepEqual((await buyer('/healthz')).data, { ok:true });
   assert.match((await buyer('/')).data,/ReLoop AI/);
   assert.match((await admin('/business')).data,/кабинет кофейни/i);
+  assert.equal((await buyer('/food.png', { method:'HEAD' })).status,200);
   const { offers } = (await buyer('/api/catalog')).data;
   assert.equal(offers.length,3);
   const offer = offers[0];
@@ -98,7 +97,7 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.equal((await buyer('/api/orders',{method:'POST',body:payload})).data.id,reserve.data.id);
   assert.deepEqual((await other('/api/orders')).data,[]);
   assert.equal((await other('/api/orders',{method:'POST',body:payload})).status,409);
-  const pickup = { method:'POST',body:{ id:reserve.data.id } };
+  const pickup = { method:'POST',body:{ id:reserve.data.id.toLowerCase() } };
   assert.equal((await admin('/api/business/pickup',pickup)).status,200);
   assert.equal((await admin('/api/business/pickup',pickup)).status,200);
   assert.equal((await buyer('/api/orders')).data[0].state,'picked_up');
@@ -121,7 +120,7 @@ test('Истечение брони освобождает остаток, ал�
 });
 
 test('Пилот: защита кабинета, вход через Telegram, POS и уведомления', async t => {
-  const { client, notify, botCalls } = await fixture(t, { demo:false, catalogPath:new URL('./catalog.json',import.meta.url), token, publicUrl, webhookSecret, adminKey });
+  const { client, notify, botCalls } = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
   const guest = client();
   const buyer = client({ 'X-Telegram-Init-Data':initData(42) });
   const admin = client({ Authorization:`Bearer ${adminKey}` });
@@ -133,6 +132,9 @@ test('Пилот: защита кабинета, вход через Telegram, P
   assert.equal((await guest('/api/pos/events',{method:'POST',body:event})).status,401);
   assert.equal((await pos('/api/pos/events',{method:'POST',body:event})).data.updated,1);
   assert.equal((await pos('/api/pos/events',{method:'POST',body:event})).data.duplicate,true);
+  const { id, shop, observedAt, stock } = event;
+  assert.equal((await pos('/api/pos/events',{method:'POST',body:{ stock, observedAt, shop, id }})).data.duplicate,true);
+  assert.equal((await pos('/api/pos/events',{method:'POST',body:{...event,stock:[]}})).status,409);
   assert.equal((await pos('/api/pos/events',{method:'POST',body:{...event,id:'stale',observedAt:new Date(at-3000).toISOString(),stock:[{ item:'almond',quantity:1 }]}})).data.updated,0);
   assert.equal((await admin('/api/business/dashboard')).data.offers[0].onHand,12);
   assert.equal((await buyer('/api/subscriptions',{method:'PUT',body:{shop:'crumb',threshold:25}})).status,200);
@@ -146,4 +148,40 @@ test('Пилот: защита кабинета, вход через Telegram, P
   await pos('/api/pos/events',{method:'POST',body:{...event,id:'full-price',stock:[],purchases:[{user:'tg:42',day:'2026-11-29'}]}});
   assert.ok(!(await buyer('/api/catalog')).data.offers.some(row => row.shop === 'crumb'));
   assert.ok((await guest('/api/catalog')).data.offers.some(row => row.shop === 'crumb'));
+});
+
+test('POS: старый снимок не возвращает выданную порцию, неверный снимок откатывается', async t => {
+  const { client, advance } = await fixture(t);
+  const buyer = client();
+  const admin = client();
+  const pos = client({ Authorization:`Bearer ${posKey}` });
+  const { offers } = (await buyer('/api/catalog')).data;
+  const offer = offers.find(row => row.id === 'almond');
+  const booking = { item:offer.id, quantity:1, expected:offer.price, requestId:'late-pos', payment:'pickup' };
+  const order = (await buyer('/api/orders',{method:'POST',body:booking})).data;
+  advance(3000);
+  assert.equal((await admin('/api/business/pickup',{method:'POST',body:{id:order.id}})).status,200);
+  const post = body => pos('/api/pos/events',{method:'POST',body});
+  const event = { id:'delayed', shop:'crumb', observedAt:new Date(at + 1000).toISOString(), stock:[{item:'almond',quantity:8}] };
+  assert.equal((await post(event)).data.updated,0);
+  const stock = [{item:'almond',quantity:5}, {item:'almond',quantity:6}];
+  assert.equal((await post({...event,id:'new',observedAt:new Date(at + 4000).toISOString(),stock})).status,400);
+  assert.equal((await admin('/api/business/dashboard')).data.offers[0].onHand,7);
+  assert.equal((await post({...event,id:'new',observedAt:new Date(at + 4000).toISOString(),stock:stock.slice(0,1)})).data.updated,1);
+  assert.equal((await admin('/api/business/dashboard')).data.offers[0].onHand,5);
+});
+
+test('Отменённую бронь можно повторно отменить после истечения исходного срока', async t => {
+  const { client, advance } = await fixture(t);
+  const buyer = client();
+  const other = client();
+  const { offers } = (await buyer('/api/catalog')).data;
+  const offer = offers[0];
+  const booking = { item:offer.id, quantity:1, expected:offer.price, requestId:'cancel-me', payment:'pickup' };
+  const order = (await buyer('/api/orders',{method:'POST',body:booking})).data;
+  const cancel = user => user('/api/orders/cancel',{method:'POST',body:{id:order.id}});
+  assert.equal((await cancel(other)).status,409);
+  assert.equal((await cancel(buyer)).status,200);
+  advance(46 * 60000);
+  assert.equal((await cancel(buyer)).status,200);
 });
