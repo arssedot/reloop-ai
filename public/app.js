@@ -1,4 +1,4 @@
-import { allergens, api, categories, feedback, h, mapLink, number, orderStates, rub, shopTime, time } from './ui.js';
+import { allergens, api, categories, feedback, h, mapLink, mapWidget, number, orderStates, rub, shopTime, time } from './ui.js';
 
 const telegram = window.Telegram?.WebApp;
 telegram?.ready();
@@ -7,6 +7,7 @@ const request = (path, options = {}) => api(path, { ...options, headers: telegra
 const content = document.querySelector('#content');
 const dialog = document.querySelector('#offer-dialog');
 const nav = document.querySelector('.navigation');
+document.querySelector('#local-business').hidden = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 let catalog, orders = [], distances = null, category = 'all', view = 'catalog', selectedMap = null;
 let loadSequence = 0;
 
@@ -44,23 +45,12 @@ function renderCatalog() {
       <div class="offer-grid" id="offer-grid">${offerCards()}</div></section>`;
 }
 
-function mapPins(shops) {
-  const lats = shops.map(s => s.lat), lons = shops.map(s => s.lon);
-  const minLat = Math.min(...lats), minLon = Math.min(...lons);
-  const latSpan = Math.max(...lats) - minLat, lonSpan = Math.max(...lons) - minLon;
-  return shops.map((shop, index) => {
-    const x = lonSpan ? 22 + 56 * (shop.lon - minLon) / lonSpan : 50;
-    const y = latSpan ? 78 - 56 * (shop.lat - minLat) / latSpan : 50;
-    return `<button class="map-pin" data-pin="${h(shop.id)}" style="--x:${x}%;--y:${y}%" aria-label="${h(shop.name)}" aria-pressed="${(selectedMap || shops[0]?.id) === shop.id}">${index + 1}</button>`;
-  }).join('');
-}
-
 function renderMap() {
   const shops = [...catalog.shops].sort((a,b) => distances ? distances[a.id] - distances[b.id] : 0);
   const selected = shops.find(shop => shop.id === selectedMap) || shops[0];
   content.innerHTML = `<section class="page"><p class="kicker">Кофейни и пекарни</p><h1>Точки самовывоза</h1>
-    ${shops.length ? `<div class="map-layout"><div class="map-drawing" role="group" aria-label="Схема расположения точек"><span>Схема расположения</span>${mapPins(shops)}</div>
-    <div class="stack">${shops.map((shop,index) => `<article class="panel map-row ${selected?.id === shop.id ? 'selected' : ''}"><button type="button" class="map-label" data-pin="${h(shop.id)}"><b>${index + 1}</b><span><strong>${h(shop.name)}</strong><small>${h(shop.address)}</small></span></button><p>${h(distance(shop))}Самовывоз до ${shopTime(shop.closing)}</p><a href="${mapLink(shop)}" target="_blank" rel="noopener">Открыть на карте ↗</a></article>`).join('')}</div></div>` : '<p class="empty">Подключённых точек пока нет.</p>'}</section>`;
+    ${selected ? `<div class="map-layout"><iframe class="map-frame" title="Яндекс Карты · ${h(selected.name)}" src="${h(mapWidget(selected))}" loading="lazy"></iframe>
+    <div class="stack">${shops.map((shop,index) => `<article class="panel map-row"><button type="button" class="map-label" data-pin="${h(shop.id)}" aria-pressed="${selected.id === shop.id}"><b aria-hidden="true">${index + 1}</b><span><strong>${h(shop.name)}</strong><small>${h(shop.address)}</small></span></button><p>${h(distance(shop))}Самовывоз до ${shopTime(shop.closing)}</p><a href="${h(mapLink(shop))}" target="_blank" rel="noopener">Открыть в Яндекс Картах ↗</a></article>`).join('')}</div></div>` : '<p class="empty">Подключённых точек пока нет.</p>'}</section>`;
 }
 
 function renderOrders() {
@@ -133,7 +123,7 @@ function showOffer(id) {
   dialog.innerHTML = `<button class="close" type="button" aria-label="Закрыть">×</button><div class="food-photo ${h(offer.category)}"><span class="discount">−${offer.discount}%</span></div>
   <div class="dialog-body"><p class="kicker">${h(shop.name)} · до ${shopTime(shop.closing)}</p><h2 id="dialog-title">${h(offer.name)}</h2>
   <p>${h(offer.description)} ${offer.grams} г.</p><p class="muted">Аллергены: ${offer.allergens.length ? offer.allergens.map(id => allergens[id].toLowerCase()).join(', ') : 'по карточке заведения не указаны'}.</p>
-  <p>${h(shop.address)} · <a href="${mapLink(shop)}" target="_blank" rel="noopener">карта ↗</a></p>
+  <p>${h(shop.address)} · <a href="${h(mapLink(shop))}" target="_blank" rel="noopener">Яндекс Карты ↗</a></p>
   ${catalog.profile ? `<form id="booking-form" data-item="${h(id)}"><label>Количество<select name="quantity">${Array.from({length:Math.min(offer.available,10)},(_,i) => `<option value="${i+1}">${i+1} шт.</option>`).join('')}</select></label>
   <label>Оплата<select name="payment"><option value="pickup">При получении</option>${catalog.demo ? '<option value="demo_sbp">СБП · без списания</option>' : ''}</select></label>
   <button class="button primary" type="submit">Забронировать за ${rub(offer.price)}</button><p id="booking-error" role="alert" hidden></p></form>` : `<a class="button primary" href="${botLink()}">Бронь через Telegram ↗</a>`}</div>`;
@@ -160,7 +150,15 @@ content.addEventListener('click', async event => {
     content.querySelectorAll('[data-category]').forEach(filter => filter.setAttribute('aria-pressed', String(filter.dataset.category === category)));
     document.querySelector('#offer-grid').innerHTML = offerCards();
   }
-  if (data.pin) { selectedMap = data.pin; renderMap(); content.querySelector(`.map-pin[data-pin="${CSS.escape(data.pin)}"]`)?.focus(); }
+  if (data.pin && button.getAttribute('aria-pressed') !== 'true') {
+    const shop = catalog.shops.find(row => row.id === data.pin);
+    selectedMap = shop.id;
+    const frame = content.querySelector('.map-frame');
+    frame.title = `Яндекс Карты · ${shop.name}`;
+    frame.src = mapWidget(shop);
+    content.querySelector('[data-pin][aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-pressed', 'true');
+  }
   if (data.offer) showOffer(data.offer);
   if (data.cancel) {
     button.disabled = true;

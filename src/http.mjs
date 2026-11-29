@@ -4,8 +4,11 @@ import { AppError, requireValue } from './store.mjs';
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/business', ['business.html', 'text/html; charset=utf-8']],
+  ['/demo/pricing', ['pricing-demo.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],
   ['/business.js', ['business.js', 'application/javascript; charset=utf-8']],
+  ['/pricing-demo.js', ['pricing-demo.js', 'application/javascript; charset=utf-8']],
+  ['/pricing-model.js', ['../src/pricing.mjs', 'application/javascript; charset=utf-8']],
   ['/ui.js', ['ui.js', 'application/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/food.png', ['assets/food.png', 'image/png']],

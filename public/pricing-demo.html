@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#103c34">
+  <title>ReLoop AI — как меняется скидка</title>
+  <link rel="icon" href="/brand.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/pricing-demo.js"></script>
+</head>
+<body>
+  <header class="site-header"><div class="frame header-inner">
+    <a class="identity" href="/" aria-label="ReLoop AI, витрина"><img src="/brand.png" width="42" height="42" alt=""><span>ReLoop<span class="identity-ai"> AI</span></span></a>
+    <a class="text-button" href="/">К витрине ↗</a>
+  </div></header>
+  <main class="frame page pricing-page">
+    <h1>Как меняется скидка</h1>
+    <p class="pricing-intro">Чем быстрее продаются круассаны, тем меньше ожидаемый излишек к закрытию. Сравните три темпа продаж на синтетической истории.</p>
+    <div class="pricing-layout">
+      <section class="panel pricing-inputs" aria-labelledby="scenario-title">
+        <h2 id="scenario-title">Миндальный круассан</h2>
+        <dl id="item-details" class="pricing-details"></dl>
+        <fieldset>
+          <legend>Темп в истории, порций в час</legend>
+          <div class="choices" id="sales-rates">
+            <button class="chip" type="button" data-rate="1" aria-pressed="true">1 · медленно</button>
+            <button class="chip" type="button" data-rate="2" aria-pressed="false">2 · обычно</button>
+            <button class="chip" type="button" data-rate="4" aria-pressed="false">4 · быстро</button>
+          </div>
+        </fieldset>
+        <label class="select-label">Время расчёта, МСК
+          <select id="pricing-time">
+            <option value="16">16:00</option>
+            <option value="18.5" selected>18:30</option>
+            <option value="20.5">20:30</option>
+            <option value="22">22:00</option>
+          </select>
+        </label>
+      </section>
+      <section class="panel pricing-results" aria-labelledby="result-title">
+        <h2 id="result-title">Прогноз и цена</h2>
+        <div id="pricing-result" aria-live="polite" aria-atomic="true"></div>
+      </section>
+    </div>
+    <section class="panel pricing-comparison" aria-labelledby="comparison-title">
+      <h2 id="comparison-title">Сравнение темпов</h2>
+      <div class="table-scroll"><table aria-labelledby="comparison-title"><thead><tr><th scope="col">Темп, порций/ч</th><th scope="col">Прогноз спроса</th><th scope="col">Излишек</th><th scope="col">Скидка</th><th scope="col">Цена</th></tr></thead><tbody id="scenario-results"></tbody></table></div>
+    </section>
+    <noscript>Для расчёта нужно включить JavaScript.</noscript>
+  </main>
+</body>
+</html>

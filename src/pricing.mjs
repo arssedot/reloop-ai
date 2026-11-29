@@ -41,8 +41,10 @@ export function quote(item, shop, time, predict, signals = {}) {
   const surplus = Math.max(0, stock - demand);
   let discount = 0;
   if (hours > 0 && hours <= 6 && time.hour >= 15 && surplus > 0) {
-    discount = hours <= 1.5 ? 50 : hours <= 3.5 ? 30 : 15;
-    if (signals.nearby >= 5 && hours > 1.5) discount = Math.max(15, discount - 5);
+    let ceiling = hours <= 1.5 ? 50 : hours <= 3.5 ? 30 : 15;
+    if (signals.nearby >= 5 && hours > 1.5) ceiling = Math.max(15, ceiling - 5);
+    const surplusFactor = Math.min(1, 2 * surplus / stock);
+    discount = Math.max(5, Math.round(ceiling * surplusFactor / 5) * 5);
     discount = Math.min(discount, Math.floor(100 * (item.price - item.floor) / item.price));
   }
   const price = Math.max(item.floor, Math.round(item.price * (100 - discount) / 100));

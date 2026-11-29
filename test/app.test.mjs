@@ -67,6 +67,19 @@ test('Прогноз и ступени скидок сохраняют нижн�
   assert.ok(dry.demand > rainy.demand);
 });
 
+test('При одинаковом времени более быстрые продажи уменьшают излишек и скидку', () => {
+  const item = { stock:10, reserved:2, price:290, floor:145 };
+  const shop = { closing:22 };
+  const time = { weekday:2, hour:18.5 };
+  const estimate = demand => quote(item, shop, time, () => ({ demand, source:'model' }));
+  const slow = estimate(3);
+  const steady = estimate(6);
+  const fast = estimate(8);
+  assert.deepEqual([slow.surplus, steady.surplus, fast.surplus], [5, 2, 0]);
+  assert.deepEqual([slow.discount, steady.discount, fast.discount], [30, 15, 0]);
+  assert.deepEqual([slow.price, steady.price, fast.price], [203, 247, 290]);
+});
+
 test('Telegram initData: срок, подпись и подмена пользователя', () => {
   const signed = initData(42);
   assert.equal(verifyInitData(signed, token, at),'42');

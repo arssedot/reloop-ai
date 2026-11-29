@@ -13,7 +13,13 @@ export function shopTime(value) {
   const minutes = Math.floor(value * 60 + 1e-9);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
-export const mapLink = ({ lat, lon }) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
+function yandexMap(path, { lat, lon }, zoom) {
+  const coordinates = `${lon},${lat}`;
+  return `https://yandex.ru${path}?${new URLSearchParams({ ll: coordinates, pt: coordinates, z: zoom })}`;
+}
+
+export const mapLink = shop => yandexMap('/maps/', shop, 17);
+export const mapWidget = shop => yandexMap('/map-widget/v1/', shop, 16);
 
 export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
