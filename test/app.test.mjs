@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { fitDemand, quote } from '../src/pricing.mjs';
+import { fitDemand, fitWriteOff, quote } from '../src/pricing.mjs';
 import { createApp } from '../src/server.mjs';
 import { verifyInitData } from '../src/telegram.mjs';
 
@@ -80,6 +80,25 @@ test('При одинаковом времени более быстрые пр�
   assert.deepEqual([slow.price, steady.price, fast.price], [203, 247, 290]);
 });
 
+test('Прогноз списаний повышает скидку на излишек с учётом времени и минимальной цены', () => {
+  const history = Array.from({ length: 12 }, () => ({ weekday:2, rain:true, event:false, hours:3.5, available:20, quantity:12 }));
+  const item = { stock:8, reserved:0, price:290, floor:145 };
+  const shop = { closing:22 };
+  const time = { weekday:2, hour:18.5 };
+  const predict = () => ({ demand:3, source:'model' });
+  const writeOff = fitWriteOff(history);
+  assert.ok(writeOff({ weekday:2, rain:true, hours:3.5 }).rate > writeOff({ weekday:6, rain:false, hours:6 }).rate);
+  assert.equal(quote(item, shop, time, predict, { writeOff:fitWriteOff(history.slice(0, 3)) }).discount,30);
+  const high = quote(item, shop, time, predict, { rain:true, writeOff });
+  assert.equal(high.discount,40);
+  assert.equal(high.writeOff.extraDiscount,10);
+  assert.equal(high.writeOff.samples,12);
+  assert.ok(high.writeOff.expected > 0 && high.writeOff.expected <= high.surplus);
+  assert.equal(quote(item, shop, { ...time, hour:20.5 }, predict, { writeOff }).discount,50);
+  assert.equal(quote({ ...item, floor:200 }, shop, time, predict, { writeOff }).price,200);
+  assert.equal(quote({ ...item, reserved:6 }, shop, time, predict, { writeOff }).discount,0);
+});
+
 test('Telegram initData: срок, подпись и подмена пользователя', () => {
   const signed = initData(42);
   assert.equal(verifyInitData(signed, token, at),'42');
@@ -100,7 +119,8 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.match((await admin('/business')).data,/кабинет кофейни/i);
   assert.equal((await buyer('/food.png', { method:'HEAD' })).status,200);
   const { offers } = (await buyer('/api/catalog')).data;
-  assert.equal(offers.length,3);
+  assert.equal(offers.length,12);
+  assert.equal(new Set(offers.map(row => row.category)).size,3);
   const offer = offers[0];
   const payload = { item:offer.id, quantity:offer.available, expected:offer.price, requestId:'reserve-test', payment:'demo_sbp' };
   assert.equal((await buyer('/api/orders',{method:'POST',body:{...payload, expected:offer.price-1}})).status,409);
@@ -132,6 +152,32 @@ test('Истечение брони освобождает остаток, ал�
   assert.ok(!(await buyer('/api/catalog')).data.offers.some(row => row.id === offer.id));
 });
 
+test('POS принимает историю списаний и меняет цену только для нужного товара', async t => {
+  const { client } = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
+  const admin = client({ Authorization:`Bearer ${adminKey}` });
+  const pos = client({ Authorization:`Bearer ${posKey}` });
+  const buyer = client({ 'X-Telegram-Init-Data':initData(42) });
+  const report = async () => (await admin('/api/business/dashboard')).data.offers.find(row => row.id === 'almond');
+  assert.equal((await report()).writeOff.expected,null);
+  const writeOffs = Array.from({ length: 12 }, (_, i) => ({ item:'almond', id:`off-${i}`, weekday:0, rain:false, event:false, hours:3.5, available:20, quantity:12 }));
+  const save = body => pos('/api/pos/events',{method:'POST',body});
+  const event = { id:'waste-report', shop:'crumb', observedAt:new Date(at).toISOString(), writeOffs };
+  assert.equal((await save(event)).status,200);
+  assert.equal((await save(event)).data.duplicate,true);
+  assert.equal((await save({ ...event, id:'repeat-rows' })).status,200);
+  const quote = await report();
+  assert.equal(quote.writeOff.samples,12);
+  assert.equal(quote.writeOff.extraDiscount,10);
+  assert.equal(quote.discount,40);
+  assert.equal((await admin('/api/business/dashboard')).data.offers.find(row => row.id === 'cinnamon-roll').writeOff.samples,0);
+  assert.equal((await save({ ...event, id:'different-quantity', stock:[{ item:'almond', quantity:1 }], writeOffs:[{ ...writeOffs[0], quantity:13 }] })).status,409);
+  assert.equal((await save({ ...event, id:'invalid-quantity', writeOffs:[{ ...writeOffs[0], quantity:21 }] })).status,400);
+  assert.equal((await report()).onHand,8);
+  const offer = (await buyer('/api/catalog')).data.offers.find(row => row.id === 'almond');
+  assert.equal(offer.price,quote.price);
+  assert.equal((await buyer('/api/orders',{method:'POST',body:{ item:offer.id, quantity:1, expected:offer.price, requestId:'waste-price', payment:'pickup' }})).status,201);
+});
+
 test('Пилот: защита кабинета, вход через Telegram, POS и уведомления', async t => {
   const { client, notify, botCalls } = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
   const guest = client();
@@ -154,10 +200,14 @@ test('Пилот: защита кабинета, вход через Telegram, P
   const webhook = { message:{ chat:{ id:42,type:'private' }, from:{ id:42 }, text:'/start' } };
   assert.equal((await guest('/api/telegram/webhook',{method:'POST',body:webhook})).status,401);
   assert.equal((await bot('/api/telegram/webhook',{method:'POST',body:webhook})).status,200);
+  const { offers } = (await admin('/api/business/dashboard')).data;
+  const eligible = offers.filter(row => row.shop === 'crumb' && row.discount >= 25);
   await notify();
   await notify();
-  assert.equal(botCalls.length,2);
-  assert.match(botCalls[1].text,/Круассан/i);
+  const notifications = botCalls.slice(1);
+  assert.equal(notifications.length,eligible.length);
+  assert.ok(notifications.some(call => call.text.includes('Миндальный круассан')));
+  for (const offer of eligible) assert.equal(notifications.filter(call => call.text.includes(`· ${offer.name}\n`)).length,1);
   await pos('/api/pos/events',{method:'POST',body:{...event,id:'full-price',stock:[],purchases:[{user:'tg:42',day:'2026-11-29'}]}});
   assert.ok(!(await buyer('/api/catalog')).data.offers.some(row => row.shop === 'crumb'));
   assert.ok((await guest('/api/catalog')).data.offers.some(row => row.shop === 'crumb'));

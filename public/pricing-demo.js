@@ -1,10 +1,11 @@
-import { fitDemand, quote } from '/pricing-model.js';
+import { fitDemand, fitWriteOff, quote } from '/pricing-model.js';
 import { number, rub, shopTime } from './ui.js';
 
 const item = { stock: 8, reserved: 0, price: 290, floor: 145 };
 const shop = { closing: 22 };
 const rates = document.querySelector('#sales-rates');
 const time = document.querySelector('#pricing-time');
+const writeOffScenario = document.querySelector('#write-off-scenario');
 const result = document.querySelector('#pricing-result');
 const comparison = document.querySelector('#scenario-results');
 let selectedRate = 1;
@@ -16,6 +17,9 @@ const forecasts = [1, 2, 4].map(rate => {
   });
   return { rate, predict: fitDemand(history) };
 });
+const writeOffForecasts = Object.fromEntries([['rare', 1], ['frequent', 9]].map(([scenario, quantity]) => [scenario,
+  fitWriteOff(Array.from({ length: 28 }, (_, day) => ({ weekday: day % 7, hours: 1 + (day % 11) / 2, available: 16, quantity }))),
+]));
 
 document.querySelector('#item-details').innerHTML = `
   <div><dt>Свободно</dt><dd>${item.stock} порций</dd></div>
@@ -25,7 +29,8 @@ document.querySelector('#item-details').innerHTML = `
 
 function render() {
   const hour = Number(time.value);
-  const rows = forecasts.map(({ rate, predict }) => ({ rate, ...quote(item, shop, { weekday: 2, hour }, predict) }));
+  const signals = { writeOff: writeOffForecasts[writeOffScenario.value] };
+  const rows = forecasts.map(({ rate, predict }) => ({ rate, ...quote(item, shop, { weekday: 2, hour }, predict, signals) }));
   const current = rows.find(row => row.rate === selectedRate);
   const soldFromStock = Math.min(current.stock, current.demand);
   const soldPercent = 100 * soldFromStock / current.stock;
@@ -42,7 +47,9 @@ function render() {
     </dl>
     <div class="pricing-stock" aria-hidden="true"><span style="width:${soldPercent}%"></span></div>
     <div class="pricing-legend" aria-hidden="true"><span>Продастся из запаса</span><span>Останется</span></div>
-    <p class="muted">${detail}</p>`;
+    <p class="muted">${detail}</p>
+    <p class="pricing-write-off">Ожидаемое списание — <strong>${number(current.writeOff.expected)} шт.</strong><br>
+      Вклад истории в скидку — <strong>${current.writeOff.extraDiscount} п.п.</strong></p>`;
   comparison.innerHTML = rows.map(row => `<tr${row.rate === selectedRate ? ' class="active-scenario"' : ''}>
     <th scope="row">${row.rate}</th><td>${row.demand} шт.</td><td>${row.surplus} шт.</td><td>${row.discount}%</td><td>${rub(row.price)}</td></tr>`).join('');
 }
@@ -54,4 +61,5 @@ rates.addEventListener('click', event => {
   render();
 });
 time.addEventListener('change', render);
+writeOffScenario.addEventListener('change', render);
 render();

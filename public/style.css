@@ -53,6 +53,8 @@ h1,h2,h3,p{margin:0}
 .offer-card{overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--paper);display:flex;flex-direction:column;min-width:0}
 .food-photo{min-height:165px;aspect-ratio:1.96;position:relative;background-position:0 50%}
 .food-photo.savory{background-position:50% 50%}.food-photo.dessert{background-position:100% 50%}
+.food-photo.photo-atlas{aspect-ratio:1.55;background-image:none;overflow:hidden}
+.photo-atlas::before{content:'';position:absolute;inset-inline:0;top:50%;aspect-ratio:1;transform:translateY(-50%);background:url('/food-extended.webp') var(--photo-x) var(--photo-y)/300% 300% no-repeat}
 .discount{position:absolute;top:12px;left:12px;background:var(--lime);border-radius:30px;padding:5px 10px;color:var(--green);font-weight:800;font-size:13px}
 .offer-body{display:flex;flex:1;flex-direction:column;padding:14px 16px 16px}
 .offer-shop{color:var(--muted);font-size:12px;font-weight:650}
@@ -104,6 +106,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}thead{b
 .pricing-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:14px;margin-bottom:14px}
 .pricing-inputs fieldset{margin:16px 0;padding:0;border:0}
 .pricing-inputs legend{font-weight:700;margin-bottom:6px}
+.pricing-inputs .select-label+.select-label{margin-top:10px}
 .pricing-details,.pricing-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0}
 .pricing-details>div,.pricing-metrics>div{padding:10px;border-radius:9px;background:var(--light)}
 .pricing-details dt,.pricing-metrics dt{font-size:12px;color:var(--muted);font-weight:650}
@@ -113,6 +116,7 @@ table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}thead{b
 .pricing-stock{height:10px;border-radius:8px;overflow:hidden;background:#b9dc78}
 .pricing-stock span{display:block;height:100%;background:var(--green)}
 .pricing-legend{display:flex;justify-content:space-between;gap:8px;margin:5px 0 12px;color:var(--muted);font-size:12px}
+.pricing-write-off{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--light);font-size:13px}
 .pricing-comparison h2{margin-bottom:12px}
 .active-scenario{background:#f2f8e6}
 @media(max-width:690px){.pricing-layout{grid-template-columns:1fr}.pricing-comparison{padding:12px}.pricing-comparison table{font-size:12px}.pricing-comparison th,.pricing-comparison td{padding-inline:5px}}

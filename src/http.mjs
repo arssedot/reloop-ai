@@ -13,6 +13,7 @@ const files = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/food.png', ['assets/food.png', 'image/png']],
   ['/food.webp', ['assets/food.webp', 'image/webp']],
+  ['/food-extended.webp', ['assets/food-extended.webp', 'image/webp']],
   ['/brand.png', ['assets/brand.png', 'image/png']],
 ]);
 

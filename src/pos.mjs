@@ -16,11 +16,12 @@ function calendarDay(day) {
 }
 
 export function posUpdate(db, input, now) {
-  const { id, shop, observedAt, stock = [], samples = [], purchases = [], rain, event } = input;
+  const { id, shop, observedAt, stock = [], samples = [], writeOffs = [], purchases = [], rain, event } = input;
   const isoTime = typeof observedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(observedAt);
   const observed = isoTime ? Date.parse(observedAt) : NaN;
   requireValue(idValid(id) && idValid(shop) && isoTime && calendarDay(observedAt.slice(0, 10)) && Number.isFinite(observed) && observed <= now + 300000 &&
-    Array.isArray(stock) && stock.length <= 200 && Array.isArray(samples) && samples.length <= 400 && Array.isArray(purchases) && purchases.length <= 400 &&
+    Array.isArray(stock) && stock.length <= 200 && Array.isArray(samples) && samples.length <= 400 &&
+    Array.isArray(writeOffs) && writeOffs.length <= 400 && Array.isArray(purchases) && purchases.length <= 400 &&
     [rain, event].every(value => value === undefined || typeof value === 'boolean'), 'Некорректное событие POS');
   // V1 receipts hashed the parsed payload in its original property order.
   const hash = text => createHash('sha256').update(text).digest('hex');
@@ -50,6 +51,20 @@ export function posUpdate(db, input, now) {
       requireValue(row && idValid(row.item) && idValid(row.id) && itemBelongs.get(row.item, shop) && integer(row.weekday, 0, 6) &&
         typeof row.rain === 'boolean' && typeof row.event === 'boolean' && Number.isFinite(row.hours) && row.hours > 0 && row.hours <= 8 && integer(row.sold, 0, 10000), 'Некорректная строка истории');
       insert.run(row.item, row.id, row.weekday, Number(row.rain), Number(row.event), row.hours, row.sold);
+    }
+    if (writeOffs.length) {
+      const addWriteOff = db.prepare('INSERT INTO write_off_history VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(item,sample) DO NOTHING');
+      const findWriteOff = db.prepare('SELECT weekday,rain,event,hours,available,quantity FROM write_off_history WHERE item=? AND sample=?');
+      for (const row of writeOffs) {
+        requireValue(row && idValid(row.item) && idValid(row.id) && itemBelongs.get(row.item, shop) && integer(row.weekday, 0, 6) &&
+          typeof row.rain === 'boolean' && typeof row.event === 'boolean' && Number.isFinite(row.hours) && row.hours > 0 && row.hours <= 8 &&
+          integer(row.available, 1, 10000) && integer(row.quantity, 0, row.available), 'Некорректная строка списаний');
+        const values = [row.weekday, Number(row.rain), Number(row.event), row.hours, row.available, row.quantity];
+        if (!addWriteOff.run(row.item, row.id, ...values).changes) {
+          const previous = findWriteOff.get(row.item, row.id);
+          requireValue(Object.values(previous).every((value, index) => value === values[index]), 'Наблюдение с таким ID уже имеет другое содержимое', 409);
+        }
+      }
     }
     const purchase = db.prepare('INSERT OR IGNORE INTO full_price VALUES (?,?,?)');
     for (const row of purchases) {

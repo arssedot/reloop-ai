@@ -7,8 +7,10 @@ export function moscowTime(now) {
   return { day: local.toISOString().slice(0, 10), weekday: local.getUTCDay(), hour: elapsed / 3600000 };
 }
 
+const weekend = weekday => weekday === 0 || weekday === 6;
+
 function features({ weekday, rain, event, hours }) {
-  return [1, weekday === 0 || weekday === 6 ? 1 : 0, rain ? 1 : 0, event ? 1 : 0, Math.min(8, hours) / 8];
+  return [1, weekend(weekday) ? 1 : 0, rain ? 1 : 0, event ? 1 : 0, Math.min(8, hours) / 8];
 }
 
 export function fitDemand(history) {
@@ -34,21 +36,50 @@ export function fitDemand(history) {
   };
 }
 
-export function quote(item, shop, time, predict, signals = {}) {
+export function fitWriteOff(history) {
+  const samples = history.length;
+  if (samples < 4) return () => ({ rate: null, samples });
+  return ({ weekday, rain, event, hours }) => {
+    // Smooth small effective samples with eight portions without write-offs.
+    let available = 8;
+    let writtenOff = 0;
+    for (const [index, row] of history.entries()) {
+      const recency = 0.5 ** (index / 30);
+      const horizon = 1 / (1 + Math.abs(row.hours - hours));
+      const sameDayType = weekend(row.weekday) === weekend(weekday) ? 1 : 0.5;
+      const sameRain = Boolean(row.rain) === Boolean(rain) ? 1 : 0.75;
+      const sameEvent = Boolean(row.event) === Boolean(event) ? 1 : 0.75;
+      const weight = recency * horizon * sameDayType * sameRain * sameEvent;
+      available += weight * row.available;
+      writtenOff += weight * row.quantity;
+    }
+    return { rate: writtenOff / available, samples };
+  };
+}
+
+export function quote(item, shop, time, predict, { writeOff, ...signals } = {}) {
   const hours = Math.max(0, shop.closing - time.hour);
-  const { demand, source } = predict({ ...signals, weekday: time.weekday, hours });
+  const context = { ...signals, weekday: time.weekday, hours };
+  const { demand, source } = predict(context);
   const stock = Math.max(0, item.stock - item.reserved);
   const surplus = Math.max(0, stock - demand);
+  const risk = writeOff?.(context) ?? { rate: null, samples: 0 };
   let discount = 0;
+  let extraDiscount = 0;
   if (hours > 0 && hours <= 6 && time.hour >= 15 && surplus > 0) {
     let ceiling = hours <= 1.5 ? 50 : hours <= 3.5 ? 30 : 15;
     if (signals.nearby >= 5 && hours > 1.5) ceiling = Math.max(15, ceiling - 5);
     const surplusFactor = Math.min(1, 2 * surplus / stock);
-    discount = Math.max(5, Math.round(ceiling * surplusFactor / 5) * 5);
-    discount = Math.min(discount, Math.floor(100 * (item.price - item.floor) / item.price));
+    const priceLimit = Math.floor(100 * (item.price - item.floor) / item.price);
+    const discountFor = limit => Math.min(priceLimit, Math.max(5, Math.round(limit * surplusFactor / 5) * 5));
+    const riskBonus = risk.rate >= 0.35 ? 10 : risk.rate >= 0.15 ? 5 : 0;
+    discount = discountFor(Math.min(50, ceiling + riskBonus));
+    extraDiscount = discount - discountFor(ceiling);
   }
   const price = Math.max(item.floor, Math.round(item.price * (100 - discount) / 100));
-  return { stock, demand, surplus, source, discount: price < item.price ? discount : 0, price, hours };
+  const expected = risk.rate === null ? null : hours > 0 ? Math.min(surplus, stock * risk.rate) : 0;
+  return { stock, demand, surplus, source, discount: price < item.price ? discount : 0, price, hours,
+    writeOff: { ...risk, expected, extraDiscount: price < item.price ? extraDiscount : 0 } };
 }
 
 export function distanceKm(a, b) {

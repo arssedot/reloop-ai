@@ -5,8 +5,17 @@
     {"id":"oven","name":"Тёплая печь","address":"ул. Алексеевская, 10","lat":56.3221,"lon":44.0061,"closing":22}
   ],
   "items": [
-    {"id":"almond","shop":"crumb","name":"Миндальный круассан","category":"bakery","description":"Слоёное тесто на сливочном масле, миндальный крем, миндальные лепестки.","allergens":["gluten","milk","eggs","nuts"],"price":290,"grams":130,"stock":8},
-    {"id":"focaccia","shop":"grain","name":"Фокачча с курицей","category":"savory","description":"Фокачча, курица гриль, руккола, моцарелла и травы.","allergens":["gluten","milk"],"price":390,"grams":240,"stock":5},
-    {"id":"cheesecake","shop":"oven","name":"Баскский чизкейк","category":"dessert","description":"Сливочный сыр, яйца, ваниль и свежие ягоды.","allergens":["milk","eggs"],"price":340,"grams":165,"stock":7}
+    {"id":"almond","shop":"crumb","name":"Миндальный круассан","category":"bakery","description":"Слоёное тесто на сливочном масле, миндальный крем, миндальные лепестки.","allergens":["gluten","milk","eggs","nuts"],"price":290,"grams":130,"stock":8,"demoWriteOffRate":0.08},
+    {"id":"focaccia","shop":"grain","name":"Фокачча с курицей","category":"savory","description":"Фокачча, курица гриль, руккола, моцарелла и травы.","allergens":["gluten","milk"],"price":390,"grams":240,"stock":5,"demoWriteOffRate":0.28},
+    {"id":"cheesecake","shop":"oven","name":"Баскский чизкейк","category":"dessert","description":"Сливочный сыр, яйца, ваниль и свежие ягоды.","allergens":["milk","eggs"],"price":340,"grams":165,"stock":7,"demoWriteOffRate":0.16},
+    {"id":"cinnamon-roll","shop":"crumb","name":"Булочка с корицей","category":"bakery","description":"Мягкое дрожжевое тесто, корица и сливочная глазурь.","allergens":["gluten","milk","eggs"],"price":240,"grams":135,"stock":10,"demoWriteOffRate":0.46},
+    {"id":"pain-au-chocolat","shop":"oven","name":"Слойка с шоколадом","category":"bakery","description":"Слоёное тесто на сливочном масле с тёмным шоколадом.","allergens":["gluten","milk","eggs","soy"],"price":260,"grams":110,"stock":10,"demoWriteOffRate":0.12},
+    {"id":"brioche","shop":"grain","name":"Сливочная бриошь","category":"bakery","description":"Воздушная французская булочка со сливочным маслом.","allergens":["gluten","milk","eggs"],"price":195,"grams":105,"stock":9,"demoWriteOffRate":0.26},
+    {"id":"pesto-panini","shop":"grain","name":"Панини с моцареллой","category":"savory","description":"Поджаренный хлеб, моцарелла, черри и базиликовый песто.","allergens":["gluten","milk","nuts"],"price":360,"grams":200,"stock":9,"demoWriteOffRate":0.07},
+    {"id":"mushroom-quiche","shop":"oven","name":"Киш с грибами","category":"savory","description":"Песочное тесто со сливочной начинкой, шампиньонами и шпинатом.","allergens":["gluten","milk","eggs"],"price":350,"grams":180,"stock":9,"demoWriteOffRate":0.51},
+    {"id":"turkey-ciabatta","shop":"crumb","name":"Чиабатта с индейкой","category":"savory","description":"Чиабатта с запечённой индейкой, огурцом, салатом и йогуртовым соусом.","allergens":["gluten","milk"],"price":410,"grams":230,"stock":10,"demoWriteOffRate":0.23},
+    {"id":"raspberry-tart","shop":"oven","name":"Тарталетка с малиной","category":"dessert","description":"Песочная корзинка, ванильный крем и свежая малина.","allergens":["gluten","milk","eggs"],"price":320,"grams":125,"stock":11,"demoWriteOffRate":0.48},
+    {"id":"walnut-brownie","shop":"crumb","name":"Брауни с грецким орехом","category":"dessert","description":"Плотный шоколадный брауни с кусочками грецкого ореха.","allergens":["gluten","milk","eggs","nuts","soy"],"price":250,"grams":120,"stock":10,"demoWriteOffRate":0.14},
+    {"id":"carrot-cake","shop":"grain","name":"Морковный торт","category":"dessert","description":"Пряный морковный бисквит со сливочным кремом и грецким орехом.","allergens":["gluten","milk","eggs","nuts"],"price":330,"grams":155,"stock":10,"demoWriteOffRate":0.39}
   ]
 }

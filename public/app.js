@@ -18,12 +18,24 @@ const shopFor = offer => catalog.shops.find(shop => shop.id === offer.shop);
 const visibleOffers = () => catalog.offers.filter(offer => category === 'all' || offer.category === category)
   .sort((a,b) => distances ? distances[a.shop] - distances[b.shop] : 0);
 
+const photoTiles = [
+  'cinnamon-roll', 'pain-au-chocolat', 'brioche',
+  'pesto-panini', 'mushroom-quiche', 'turkey-ciabatta',
+  'raspberry-tart', 'walnut-brownie', 'carrot-cake',
+];
+
+function foodPhoto(offer) {
+  const tile = photoTiles.indexOf(offer.id);
+  const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';
+  return `<div class="food-photo ${h(offer.category)}${tile >= 0 ? ' photo-atlas' : ''}"${placement}><span class="discount">−${offer.discount}%</span></div>`;
+}
+
 function offerCards() {
   const offers = visibleOffers();
   return offers.length ? offers.map(offer => {
     const shop = shopFor(offer);
     return `<article class="offer-card">
-      <div class="food-photo ${h(offer.category)}"><span class="discount">−${offer.discount}%</span></div>
+      ${foodPhoto(offer)}
       <div class="offer-body"><p class="offer-shop">${h(shop.name)} <span>·</span> ${h(distance(shop))}до ${shopTime(shop.closing)}</p>
       <h3>${h(offer.name)}</h3><p class="offer-description">${h(offer.description)}</p>
       <div class="offer-bottom"><div><strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del><small>Доступно ${offer.available} шт.</small></div>
@@ -120,7 +132,7 @@ function showOffer(id) {
   const offer = catalog.offers.find(row => row.id === id);
   if (!offer) return;
   const shop = shopFor(offer);
-  dialog.innerHTML = `<button class="close" type="button" aria-label="Закрыть">×</button><div class="food-photo ${h(offer.category)}"><span class="discount">−${offer.discount}%</span></div>
+  dialog.innerHTML = `<button class="close" type="button" aria-label="Закрыть">×</button>${foodPhoto(offer)}
   <div class="dialog-body"><p class="kicker">${h(shop.name)} · до ${shopTime(shop.closing)}</p><h2 id="dialog-title">${h(offer.name)}</h2>
   <p>${h(offer.description)} ${offer.grams} г.</p><p class="muted">Аллергены: ${offer.allergens.length ? offer.allergens.map(id => allergens[id].toLowerCase()).join(', ') : 'по карточке заведения не указаны'}.</p>
   <p>${h(shop.address)} · <a href="${h(mapLink(shop))}" target="_blank" rel="noopener">Яндекс Карты ↗</a></p>

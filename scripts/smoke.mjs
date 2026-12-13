@@ -17,15 +17,16 @@ async function waitForHealth() {
 }
 
 await waitForHealth();
-const [storefront, dashboard, simulator, model, api, asset] = await Promise.all([
-  get('/'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'),
+const [storefront, dashboard, simulator, model, api, asset, extendedAsset] = await Promise.all([
+  get('/'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
 ]);
-for (const response of [storefront, dashboard, simulator, model, api, asset]) assert.equal(response.status, 200, response.url);
+for (const response of [storefront, dashboard, simulator, model, api, asset, extendedAsset]) assert.equal(response.status, 200, response.url);
 assert.match(await storefront.text(), /ReLoop AI/);
 assert.match(await dashboard.text(), /кабинет кофейни/i);
 assert.match(await simulator.text(), /Как меняется скидка/);
 assert.match(await model.text(), /export function quote/);
 assert.match(asset.headers.get('content-type'), /^image\/webp$/);
+assert.match(extendedAsset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
 assert.equal(catalog.shops.length, 3);

@@ -8,7 +8,7 @@ http://:8080 {
 		file_server
 	}
 
-	@public path / /demo/pricing /app.js /pricing-demo.js /pricing-model.js /ui.js /style.css /brand.png /food.png /food.webp /healthz /api/catalog /api/nearby /api/orders /api/orders/cancel /api/profile /api/subscriptions /api/telegram/webhook
+	@public path / /demo/pricing /app.js /pricing-demo.js /pricing-model.js /ui.js /style.css /brand.png /food.png /food.webp /food-extended.webp /healthz /api/catalog /api/nearby /api/orders /api/orders/cancel /api/profile /api/subscriptions /api/telegram/webhook
 	handle @public {
 		reverse_proxy reloop:3000
 	}

@@ -16,7 +16,7 @@
   </div></header>
   <main class="frame page pricing-page">
     <h1>Как меняется скидка</h1>
-    <p class="pricing-intro">Чем быстрее продаются круассаны, тем меньше ожидаемый излишек к закрытию. Сравните три темпа продаж на синтетической истории.</p>
+    <p class="pricing-intro">Сравните, как темп продаж и история списаний меняют вечернюю скидку. Для расчёта используются синтетические данные.</p>
     <div class="pricing-layout">
       <section class="panel pricing-inputs" aria-labelledby="scenario-title">
         <h2 id="scenario-title">Миндальный круассан</h2>
@@ -35,6 +35,12 @@
             <option value="18.5" selected>18:30</option>
             <option value="20.5">20:30</option>
             <option value="22">22:00</option>
+          </select>
+        </label>
+        <label class="select-label">История списаний
+          <select id="write-off-scenario">
+            <option value="rare">Редкие списания</option>
+            <option value="frequent">Частые списания</option>
           </select>
         </label>
       </section>

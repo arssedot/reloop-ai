@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ALLERGENS, CATEGORIES, distanceKm, fitDemand, moscowTime, quote } from './pricing.mjs';
+import { ALLERGENS, CATEGORIES, distanceKm, fitDemand, fitWriteOff, moscowTime, quote } from './pricing.mjs';
 
 export class AppError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -25,7 +25,8 @@ function catalogRows({ shops, items }) {
   for (const item of items) {
     requireValue(item && idValid(item.id) && idValid(item.shop) && textValid(item.name, 120) && textValid(item.description, 600) &&
       CATEGORIES.includes(item.category) && flags(item.allergens, ALLERGENS) && integer(item.price, 1, 100000) &&
-      integer(item.floor ?? Math.ceil(item.price / 2), 1, item.price) && integer(item.grams, 1, 15000) && integer(item.stock, 0, 10000), 'Некорректная карточка товара');
+      integer(item.floor ?? Math.ceil(item.price / 2), 1, item.price) && integer(item.grams, 1, 15000) && integer(item.stock, 0, 10000) &&
+      (item.demoWriteOffRate === undefined || (Number.isFinite(item.demoWriteOffRate) && item.demoWriteOffRate >= 0 && item.demoWriteOffRate <= 1)), 'Некорректная карточка товара');
   }
   return { shops, items };
 }
@@ -42,6 +43,20 @@ function seedHistory(db, id, offset) {
   }
 }
 
+function seedWriteOffs(db, item) {
+  const insert = db.prepare('INSERT INTO write_off_history VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  for (let day = 0; day < 56; day++) {
+    const weekday = day % 7;
+    const rain = day % 4 === 0 ? 1 : 0;
+    const event = day % 9 === 0 ? 1 : 0;
+    const hours = 1 + ((day * 5) % 13) / 2;
+    const available = Math.max(1, item.stock) + day % 5;
+    const rate = item.demoWriteOffRate + rain * 0.12 - event * 0.1 + (day % 3 - 1) * 0.06;
+    const quantity = Math.min(available, Math.max(0, Math.round(available * rate)));
+    insert.run(item.id, `demo-write-off-${day}`, weekday, rain, event, hours, available, quantity);
+  }
+}
+
 export function openStore(path, { demo = false, catalogPath } = {}) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -51,6 +66,7 @@ export function openStore(path, { demo = false, catalogPath } = {}) {
     CREATE TABLE IF NOT EXISTS shop(id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, closing INTEGER NOT NULL, rain INTEGER NOT NULL DEFAULT 0, event INTEGER NOT NULL DEFAULT 0, observed INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS item(id TEXT PRIMARY KEY, shop TEXT NOT NULL REFERENCES shop(id), name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, allergens TEXT NOT NULL, price INTEGER NOT NULL, floor INTEGER NOT NULL, grams INTEGER NOT NULL, stock INTEGER NOT NULL, observed INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS history(item TEXT NOT NULL REFERENCES item(id), sample TEXT NOT NULL, weekday INTEGER NOT NULL, rain INTEGER NOT NULL, event INTEGER NOT NULL, hours REAL NOT NULL, sold INTEGER NOT NULL, PRIMARY KEY(item,sample));
+    CREATE TABLE IF NOT EXISTS write_off_history(item TEXT NOT NULL REFERENCES item(id), sample TEXT NOT NULL, weekday INTEGER NOT NULL, rain INTEGER NOT NULL, event INTEGER NOT NULL, hours REAL NOT NULL, available INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY(item,sample));
     CREATE TABLE IF NOT EXISTS profile(user TEXT PRIMARY KEY, allergens TEXT NOT NULL DEFAULT '[]', categories TEXT NOT NULL DEFAULT '[]', nearby TEXT NOT NULL DEFAULT '[]', seen INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS subscription(user TEXT NOT NULL, shop TEXT NOT NULL REFERENCES shop(id), threshold INTEGER NOT NULL, PRIMARY KEY(user,shop));
     CREATE TABLE IF NOT EXISTS bot_chat(user TEXT PRIMARY KEY, chat TEXT NOT NULL);
@@ -67,12 +83,15 @@ export function openStore(path, { demo = false, catalogPath } = {}) {
     transaction(db, () => {
       const addShop = db.prepare('INSERT INTO shop(id,name,address,lat,lon,closing) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,address=excluded.address,lat=excluded.lat,lon=excluded.lon,closing=excluded.closing');
       const addItem = db.prepare('INSERT INTO item(id,shop,name,category,description,allergens,price,floor,grams,stock) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,description=excluded.description,allergens=excluded.allergens,price=excluded.price,floor=excluded.floor,grams=excluded.grams');
+      const hasHistory = db.prepare('SELECT 1 FROM history WHERE item=? LIMIT 1');
+      const hasWriteOffs = db.prepare('SELECT 1 FROM write_off_history WHERE item=? LIMIT 1');
       for (const s of shops) addShop.run(s.id, s.name, s.address, s.lat, s.lon, s.closing);
       items.forEach((item, i) => {
         const exists = db.prepare('SELECT shop FROM item WHERE id=?').get(item.id);
         requireValue(!exists || exists.shop === item.shop, `Товар ${item.id} уже привязан к другой точке`);
         addItem.run(item.id, item.shop, item.name, item.category, item.description, JSON.stringify(item.allergens), item.price, item.floor ?? Math.ceil(item.price / 2), item.grams, item.stock);
-        if (demo && !db.prepare('SELECT 1 FROM history WHERE item=? LIMIT 1').get(item.id)) seedHistory(db, item.id, i);
+        if (demo && !hasHistory.get(item.id)) seedHistory(db, item.id, i);
+        if (demo && Number.isFinite(item.demoWriteOffRate) && !hasWriteOffs.get(item.id)) seedWriteOffs(db, item);
       });
     });
   }
@@ -111,9 +130,10 @@ export function offersAt(db, now, demo) {
   const items = db.prepare(`SELECT i.*, COALESCE(SUM(b.quantity),0) AS reserved FROM item i
     LEFT JOIN booking b ON b.item=i.id AND b.state IN ('reserved','demo_paid') AND b.expires>? GROUP BY i.id ORDER BY i.rowid`).all(now);
   const history = db.prepare('SELECT weekday,rain,event,hours,sold FROM history WHERE item=? ORDER BY rowid DESC LIMIT 180');
+  const writeOffs = db.prepare('SELECT weekday,rain,event,hours,available,quantity FROM write_off_history WHERE item=? ORDER BY rowid DESC LIMIT 180');
   const offers = items.map(item => {
     const shop = byId.get(item.shop);
-    const signals = { rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0 };
+    const signals = { rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0, writeOff: fitWriteOff(writeOffs.all(item.id)) };
     const predict = fitDemand(history.all(item.id));
     const estimate = quote(item, shop, time, predict, signals);
     const ladder = [6, 3.5, 1.5].map(hours => ({ hour: shop.closing - hours, ...quote(item, shop, { ...time, hour: shop.closing - hours }, predict, signals) }));
