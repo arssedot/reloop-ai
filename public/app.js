@@ -19,13 +19,13 @@ const visibleOffers = () => catalog.offers.filter(offer => category === 'all' ||
   .sort((a,b) => distances ? distances[a.shop] - distances[b.shop] : 0);
 
 const photoTiles = [
-  'cinnamon-roll', 'pain-au-chocolat', 'brioche',
-  'pesto-panini', 'mushroom-quiche', 'turkey-ciabatta',
-  'raspberry-tart', 'walnut-brownie', 'carrot-cake',
+  ['cinnamon-roll', 'strelka-roll'], ['pain-au-chocolat'], ['brioche', 'sormovo-brioche'],
+  ['pesto-panini', 'strelka-panini'], ['mushroom-quiche', 'sormovo-quiche'], ['turkey-ciabatta', 'volga-ciabatta'],
+  ['raspberry-tart', 'volga-tart'], ['walnut-brownie'], ['carrot-cake'],
 ];
 
 function foodPhoto(offer) {
-  const tile = photoTiles.indexOf(offer.id);
+  const tile = photoTiles.findIndex(ids => ids.includes(offer.id));
   const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';
   return `<div class="food-photo ${h(offer.category)}${tile >= 0 ? ' photo-atlas' : ''}"${placement}><span class="discount">−${offer.discount}%</span></div>`;
 }
@@ -60,7 +60,7 @@ function renderCatalog() {
 function renderMap() {
   const shops = [...catalog.shops].sort((a,b) => distances ? distances[a.id] - distances[b.id] : 0);
   const selected = shops.find(shop => shop.id === selectedMap) || shops[0];
-  content.innerHTML = `<section class="page"><p class="kicker">Кофейни и пекарни</p><h1>Точки самовывоза</h1>
+  content.innerHTML = `<section class="page"><p class="kicker">${catalog.demo ? 'Демонстрационные точки' : 'Кофейни и пекарни'}</p><h1>Точки самовывоза</h1>
     ${selected ? `<div class="map-layout"><iframe class="map-frame" title="Яндекс Карты · ${h(selected.name)}" src="${h(mapWidget(selected))}" loading="lazy"></iframe>
     <div class="stack">${shops.map((shop,index) => `<article class="panel map-row"><button type="button" class="map-label" data-pin="${h(shop.id)}" aria-pressed="${selected.id === shop.id}"><b aria-hidden="true">${index + 1}</b><span><strong>${h(shop.name)}</strong><small>${h(shop.address)}</small></span></button><p>${h(distance(shop))}Самовывоз до ${shopTime(shop.closing)}</p><a href="${h(mapLink(shop))}" target="_blank" rel="noopener">Открыть в Яндекс Картах ↗</a></article>`).join('')}</div></div>` : '<p class="empty">Подключённых точек пока нет.</p>'}</section>`;
 }

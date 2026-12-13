@@ -2,7 +2,10 @@
   "shops": [
     {"id":"crumb","name":"Крошка и кофе","address":"ул. Большая Покровская, 15","lat":56.3224,"lon":44.0014,"closing":22},
     {"id":"grain","name":"Зёрна и тесто","address":"ул. Рождественская, 24","lat":56.3275,"lon":43.9918,"closing":21},
-    {"id":"oven","name":"Тёплая печь","address":"ул. Алексеевская, 10","lat":56.3221,"lon":44.0061,"closing":22}
+    {"id":"oven","name":"Тёплая печь","address":"ул. Алексеевская, 10","lat":56.3221,"lon":44.0061,"closing":22},
+    {"id":"strelka","name":"Тесто на Стрелке","address":"Стрелка, у собора Александра Невского","lat":56.3336,"lon":43.9712,"closing":21},
+    {"id":"sormovo","name":"Сормовский хлеб","address":"Сормово, ул. Коминтерна","lat":56.3505,"lon":43.8673,"closing":21},
+    {"id":"volga","name":"Волжская чашка","address":"Набережная Федоровского","lat":56.3263,"lon":43.9901,"closing":22}
   ],
   "items": [
     {"id":"almond","shop":"crumb","name":"Миндальный круассан","category":"bakery","description":"Слоёное тесто на сливочном масле, миндальный крем, миндальные лепестки.","allergens":["gluten","milk","eggs","nuts"],"price":290,"grams":130,"stock":8,"demoWriteOffRate":0.08},
@@ -16,6 +19,12 @@
     {"id":"turkey-ciabatta","shop":"crumb","name":"Чиабатта с индейкой","category":"savory","description":"Чиабатта с запечённой индейкой, огурцом, салатом и йогуртовым соусом.","allergens":["gluten","milk"],"price":410,"grams":230,"stock":10,"demoWriteOffRate":0.23},
     {"id":"raspberry-tart","shop":"oven","name":"Тарталетка с малиной","category":"dessert","description":"Песочная корзинка, ванильный крем и свежая малина.","allergens":["gluten","milk","eggs"],"price":320,"grams":125,"stock":11,"demoWriteOffRate":0.48},
     {"id":"walnut-brownie","shop":"crumb","name":"Брауни с грецким орехом","category":"dessert","description":"Плотный шоколадный брауни с кусочками грецкого ореха.","allergens":["gluten","milk","eggs","nuts","soy"],"price":250,"grams":120,"stock":10,"demoWriteOffRate":0.14},
-    {"id":"carrot-cake","shop":"grain","name":"Морковный торт","category":"dessert","description":"Пряный морковный бисквит со сливочным кремом и грецким орехом.","allergens":["gluten","milk","eggs","nuts"],"price":330,"grams":155,"stock":10,"demoWriteOffRate":0.39}
+    {"id":"carrot-cake","shop":"grain","name":"Морковный торт","category":"dessert","description":"Пряный морковный бисквит со сливочным кремом и грецким орехом.","allergens":["gluten","milk","eggs","nuts"],"price":330,"grams":155,"stock":10,"demoWriteOffRate":0.39},
+    {"id":"strelka-roll","shop":"strelka","name":"Булочка с корицей и ванилью","category":"bakery","description":"Сдобная булочка со спиралью из корицы и ванильной глазурью.","allergens":["gluten","milk","eggs"],"price":255,"grams":145,"stock":12,"demoWriteOffRate":0.42},
+    {"id":"strelka-panini","shop":"strelka","name":"Панини с томатами и песто","category":"savory","description":"Хрустящий хлеб с томатами, моцареллой и ореховым песто.","allergens":["gluten","milk","nuts"],"price":375,"grams":210,"stock":11,"demoWriteOffRate":0.19},
+    {"id":"sormovo-brioche","shop":"sormovo","name":"Бриошь на сливочном масле","category":"bakery","description":"Сдобная булочка с румяной корочкой и нежным мякишем.","allergens":["gluten","milk","eggs"],"price":210,"grams":115,"stock":13,"demoWriteOffRate":0.31},
+    {"id":"sormovo-quiche","shop":"sormovo","name":"Киш с шампиньонами и шпинатом","category":"savory","description":"Открытый пирог с грибами, шпинатом и сливочно-яичной заливкой.","allergens":["gluten","milk","eggs"],"price":365,"grams":195,"stock":12,"demoWriteOffRate":0.51},
+    {"id":"volga-tart","shop":"volga","name":"Малиновый тарт с ванильным кремом","category":"dessert","description":"Рассыпчатая песочная основа, заварной крем и малина.","allergens":["gluten","milk","eggs"],"price":345,"grams":135,"stock":13,"demoWriteOffRate":0.37},
+    {"id":"volga-ciabatta","shop":"volga","name":"Чиабатта с индейкой и огурцом","category":"savory","description":"Печёная индейка, хрустящий огурец, салат и сливочный соус.","allergens":["gluten","milk"],"price":420,"grams":235,"stock":12,"demoWriteOffRate":0.15}
   ]
 }

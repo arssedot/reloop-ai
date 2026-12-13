@@ -29,5 +29,5 @@ assert.match(asset.headers.get('content-type'), /^image\/webp$/);
 assert.match(extendedAsset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
-assert.equal(catalog.shops.length, 3);
+assert.equal(catalog.shops.length, 6);
 console.log('ReLoop AI: health, storefront, business dashboard, pricing demo, images and demo catalog OK');

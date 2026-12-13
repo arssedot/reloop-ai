@@ -118,8 +118,10 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.match((await buyer('/')).data,/ReLoop AI/);
   assert.match((await admin('/business')).data,/кабинет кофейни/i);
   assert.equal((await buyer('/food.png', { method:'HEAD' })).status,200);
-  const { offers } = (await buyer('/api/catalog')).data;
-  assert.equal(offers.length,12);
+  const { offers, shops } = (await buyer('/api/catalog')).data;
+  assert.equal(shops.length,6);
+  assert.equal(offers.length,18);
+  assert.equal(new Set(offers.map(row => row.shop)).size,shops.length);
   assert.equal(new Set(offers.map(row => row.category)).size,3);
   const offer = offers[0];
   const payload = { item:offer.id, quantity:offer.available, expected:offer.price, requestId:'reserve-test', payment:'demo_sbp' };
