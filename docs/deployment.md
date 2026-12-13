@@ -44,18 +44,16 @@ docker compose -f compose.yaml -f compose.self-host.yaml up --build -d --wait
 
 ### Развёртывание на reloop.arssedot.tech
 
-RU-CENTER принимает HTTPS-запросы к `reloop.arssedot.tech`. Его веб-корень содержит `.htaccess` и PHP-прокси из `deploy/ru-center/`. Прокси передаёт запросы через `lynx-7232.portbuddy.dev` к контейнеру `reloop-ai-portbuddy`, а затем к шлюзу Caddy. Для текущей установки задано `PUBLIC_URL=https://reloop.arssedot.tech`. Тот же адрес используют Telegram Mini App и вебхук.
+В DNS-зоне `arssedot.tech` только поддомен `reloop` направлен на туннель ReLoop. Cloudflare обслуживает HTTPS и передаёт запросы контейнеру `cloudflared`, затем шлюзу Caddy по адресу `http://gateway:8080`. Для текущей установки задано `PUBLIC_URL=https://reloop.arssedot.tech`. Тот же адрес используют Telegram Mini App и вебхук. [Как маршрутизируется Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/)
 
-Публичная витрина, симулятор и вебхук доступны, пока работают Docker Desktop, приложение и туннель. Кабинет кофейни открывается на компьютере автора. [Симулятор скидок](https://reloop.arssedot.tech/demo/pricing) · [Локальный кабинет](http://127.0.0.1:3010/business)
-
-Для перевыпуска сертификата нужен работающий шлюз на обеих сторонах туннеля. Шлюз отдаёт временные файлы HTTP-01 из `data/acme/webroot`, а PHP направляет к ним запросы Let’s Encrypt. В остальных случаях в этой папке нет активных файлов проверки. [Проверка HTTP-01](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+Для запуска существующего туннеля нужны `data/cloudflare/runtime/config.yml` и `data/cloudflare/runtime/tunnel.json`. В конфигурации указан идентификатор туннеля и маршрут `reloop.arssedot.tech` к Caddy. Compose монтирует оба файла только для чтения. Они хранятся локально и исключены из Git.
 
 ```sh
-npm install --prefix data/acme --omit=dev --ignore-scripts --no-audit --no-fund acme-client@5.4.0
-node scripts/issue-certificate.mjs reloop.arssedot.tech
+docker compose -f compose.yaml -f compose.self-host.yaml -f compose.cloudflare.yaml up -d --wait
+docker compose -f compose.yaml -f compose.self-host.yaml -f compose.cloudflare.yaml ps
 ```
 
-Импортируйте `certificate.pem` и `private-key.pem` из `data/acme/issued` в соответствующие поля формы SSL RU-CENTER. Промежуточные сертификаты `intermediate-1.pem`, `intermediate-2.pem` и последующие добавьте по одному в порядке номеров. Затем включите сертификат только для `reloop.arssedot.tech` и проверьте `https://reloop.arssedot.tech/healthz` с клиентом, который проверяет цепочку сервера, например с Node.js. При продлении требуется вручную импортировать новый сертификат. Локальные файлы сертификатов и токены исключены из Git.
+Публичная витрина, симулятор и вебхук доступны, пока работают Docker Desktop, приложение и туннель. Кабинет кофейни открывается на компьютере автора. [Проверка доступности](https://reloop.arssedot.tech/healthz) · [Симулятор скидок](https://reloop.arssedot.tech/demo/pricing) · [Локальный кабинет](http://127.0.0.1:3010/business)
 
 ## Подключение @reloopaibot
 

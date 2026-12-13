@@ -1,0 +1,28 @@
+services:
+  cloudflared:
+    image: cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    command: ['tunnel', '--no-autoupdate', '--config', '/etc/cloudflared/config.yml', '--metrics', '127.0.0.1:20241', 'run']
+    depends_on:
+      gateway:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ./data/cloudflare/runtime/config.yml
+        target: /etc/cloudflared/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data/cloudflare/runtime/tunnel.json
+        target: /etc/cloudflared/tunnel.json
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    healthcheck:
+      test: ['CMD', 'cloudflared', 'tunnel', '--metrics', '127.0.0.1:20241', 'ready']
+      interval: 10s
+      timeout: 4s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
