@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { AppError, requireValue } from './store.mjs';
 
 const files = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/', ['manager.html', 'text/html; charset=utf-8']],
+  ['/manager.js', ['manager.js', 'application/javascript; charset=utf-8']],
+  ['/shift.js', ['shift.js', 'application/javascript; charset=utf-8']],
+  ['/manager.css', ['manager.css', 'text/css; charset=utf-8']],
+  ['/market', ['index.html', 'text/html; charset=utf-8']],
   ['/business', ['business.html', 'text/html; charset=utf-8']],
   ['/demo/pricing', ['pricing-demo.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],

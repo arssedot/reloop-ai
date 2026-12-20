@@ -31,7 +31,7 @@ async function setup() {
   await call('setWebhook', { url, secret_token: webhookSecret, allowed_updates: ['message'] });
   await call('setChatMenuButton', { menu_button: { type: 'web_app', ...webAppButton(`${publicUrl}/`) } });
   const [webhook, menu] = await Promise.all([call('getWebhookInfo'), call('getChatMenuButton')]);
-  if (webhook.url !== url || menu.web_app?.url !== `${publicUrl}/`) throw new Error('Telegram не подтвердил настройки');
+  if (webhook.url !== url || menu.web_app?.url !== webAppButton(publicUrl).web_app.url) throw new Error('Telegram не подтвердил настройки');
   console.log(`@${bot.username}: ${webhook.url}`);
   if (webhook.last_error_message) console.warn(`Последняя ошибка доставки Telegram: ${webhook.last_error_message}`);
 }

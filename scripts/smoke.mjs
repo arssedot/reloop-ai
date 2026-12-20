@@ -17,10 +17,13 @@ async function waitForHealth() {
 }
 
 await waitForHealth();
-const [storefront, dashboard, simulator, model, api, asset, extendedAsset] = await Promise.all([
-  get('/'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
+const responses = await Promise.all([
+  get('/market'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
+  get('/'), get('/manager.js'), get('/manager.css'), get('/shift.js'),
 ]);
-for (const response of [storefront, dashboard, simulator, model, api, asset, extendedAsset]) assert.equal(response.status, 200, response.url);
+for (const response of responses) assert.equal(response.status, 200, response.url);
+const [storefront, dashboard, simulator, model, api, asset, extendedAsset, manager] = responses;
+assert.match(await manager.text(), /план смены/i);
 assert.match(await storefront.text(), /ReLoop AI/);
 assert.match(await dashboard.text(), /кабинет кофейни/i);
 assert.match(await simulator.text(), /Как меняется скидка/);
@@ -30,4 +33,4 @@ assert.match(extendedAsset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
 assert.equal(catalog.shops.length, 6);
-console.log('ReLoop AI: health, storefront, business dashboard, pricing demo, images and demo catalog OK');
+console.log('ReLoop AI: health, shift planner, storefront, business dashboard, pricing demo, images and demo catalog OK');

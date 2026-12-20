@@ -42,5 +42,5 @@ export async function botRequest(token, method, body) {
 }
 
 export function webAppButton(url) {
-  return { text: 'Открыть витрину', web_app: { url } };
+  return { text: 'Открыть витрину', web_app: { url: new URL('/market', url).href } };
 }
