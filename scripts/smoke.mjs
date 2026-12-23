@@ -51,6 +51,8 @@ assert.ok(insights.freshRetail.metrics.lightgbm);
 const bakery = insights.bakery;
 assert.ok(bakery.showcaseMetrics[bakery.selection.daily.model].wape < bakery.showcaseMetrics.baseline.wape);
 assert.ok(bakery.eveningMetrics[bakery.selection.evening.model].wape < bakery.eveningMetrics.baseline.wape);
+assert.ok(bakery.intradayMetrics.recommended.wape < bakery.intradayMetrics.baseline.wape);
+assert.equal(bakery.days.at(-1).products[0].intraday.length, 14);
 assert.match(await responses[14].text(), /кабинет кофейни/i);
 assert.match(await responses[15].text(), /showBusinessHistory/);
 assert.match(responses[16].headers.get('content-type'), /^image\/jpeg$/);

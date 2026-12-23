@@ -37,7 +37,12 @@ export const archivePhoto = name => Object.hasOwn(photoCredits, name)
 export const photoAttribution = () => Object.entries(photoCredits).map(([name, [, file, author, license, link]]) =>
   `<li><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file)}" target="_blank" rel="noopener">${h(nameOf(name))}</a> · ${h(author)} · <a href="${h(link)}" target="_blank" rel="noopener">${h(license)}</a></li>`).join('');
 export const forecastNames = { catboost: 'CatBoost', lightgbm: 'LightGBM' };
-export const primaryForecast = (bakery, horizon = 'daily') => bakery.selection?.[horizon]?.model === 'lightgbm' ? 'lightgbm' : 'catboost';
+export function primaryForecast(bakery, horizon = 'daily', hour) {
+  const selection = bakery.selection?.[horizon];
+  const period = hour < (bakery.markdownStartHour ?? 15) ? 'beforeMarkdown' : 'markdown';
+  const model = hour === undefined ? selection?.model : selection?.byTime?.[period]?.model ?? selection?.model;
+  return model === 'lightgbm' ? 'lightgbm' : 'catboost';
+}
 export function forecastScore(bakery) {
   const score = bakery.showcaseMetrics;
   if (!score) return '';

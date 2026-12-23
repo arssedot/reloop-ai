@@ -123,9 +123,10 @@ function market() {
 }
 
 function scoreTable(title, metrics) {
+  const metricLabels = { recommended: 'Выбранный по времени прогноз', ...labels };
   return `<section class="card"><div class="card-head"><h2>${title}</h2></div>
     ${table(['Модель', 'MAE', 'RMSE', 'WAPE'],
-      Object.entries(labels).map(([id, label]) => {
+      Object.entries(metricLabels).filter(([id]) => metrics[id]).map(([id, label]) => {
         const score = metrics[id];
         return `<tr><th scope="row">${label}</th><td>${number(score.mae)}</td><td>${number(score.rmse)}</td>
         <td>${score.wape === null ? '—' : number(score.wape) + '%'}</td></tr>`;
@@ -146,7 +147,7 @@ function analytics() {
     (selection && dailyScore ? `<section class="card methods"><h2>План выпуска · ${forecastNames[model]}</h2>
       <p>${forecastScore(bakery)} ${relative > 0 ? `Ошибка ниже на <strong>${number(relative)}%</strong>.` : ''}</p>
       <p>Период выбора модели · ${period(selection.daily)}. WAPE LightGBM · ${number(selection.daily.wape.lightgbm)}%. CatBoost · ${number(selection.daily.wape.catboost)}%.</p>
-      <p>Вечерняя уценка использует ${forecastNames[primaryForecast(bakery, 'evening')]}, выбранный по вечерним прогнозам на том же периоде.</p>
+      <p>Модели прогноза до закрытия выбраны на том же периоде. До начала уценки используется ${forecastNames[primaryForecast(bakery, 'evening', 7)]}, после начала уценки — ${forecastNames[primaryForecast(bakery, 'evening', bakery.markdownStartHour ?? 15)]}.</p>
     </section>` : '') +
     `<div class="dataset-grid">
       ${datasetCard(bakery, 'Строки обучения и проверки включают дневную цель и три вечерних горизонта. Ошибка измеряется в штуках.')}
@@ -154,7 +155,8 @@ function analytics() {
     </div>` +
     (bakery.showcaseMetrics ? scoreTable('French Bakery · восемь позиций витрины', bakery.showcaseMetrics) : '') +
     scoreTable('French Bakery · продажи за день по всем SKU', bakery.metrics) +
-    scoreTable('French Bakery · продажи после 15:00, 17:00 и 19:00', bakery.eveningMetrics) +
+    (bakery.intradayMetrics ? scoreTable('French Bakery · прогноз до закрытия по часам с 07:00 до 20:00', bakery.intradayMetrics) : '') +
+    scoreTable('French Bakery · прогноз после 15:00, 17:00 и 19:00', bakery.eveningMetrics) +
     scoreTable('FreshRetailNet · нормированные продажи за день', fresh.metrics) +
     `<section class="card methods"><h2>Как читать оценку</h2><p>MAE показывает среднюю абсолютную ошибку, RMSE сильнее реагирует на крупные ошибки. WAPE — сумма абсолютных ошибок в процентах от объёма продаж. Меньшее значение лучше.</p>
     <p>Базовый прогноз берёт продажи за тот же день недели. Если они неизвестны, берёт среднее за 7 или 28 предыдущих дней.</p></section>`;

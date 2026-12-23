@@ -169,6 +169,16 @@ test('Открытые витрины используют общий резул
   assert.equal((await guest('/demo/business/')).status, 200);
   assert.equal((await guest('/bakery/croissant.jpg', { method:'HEAD' })).status, 200);
   const sample = bakery.days.at(-1);
+  const product = sample.products.find(row => row.name === 'PAIN AU CHOCOLAT');
+  assert.deepEqual(product.intraday.map(row => row.hour), Array.from({length:14}, (_, i) => i + 7));
+  assert.equal(product.intraday[0].soldBefore, 0);
+  assert.equal(product.intraday[0].actual, product.actual);
+  assert.ok(product.intraday.find(row => row.hour === 12).soldBefore > 0);
+  const chocolateAt17 = product.intraday.find(row => row.hour === 17);
+  assert.equal(chocolateAt17.soldBefore, 29);
+  assert.equal(chocolateAt17.actual, 3);
+  assert.ok(bakery.intradayMetrics.recommended.wape < bakery.intradayMetrics.baseline.wape);
+  assert.ok(bakery.eveningMetrics.recommended.wape < bakery.eveningMetrics.baseline.wape);
   const archive = catalog.archive.days.at(-1);
   assert.equal(sample.date, archive.date);
   assert.ok(archive.products.length);

@@ -12,7 +12,10 @@ from lightgbm import LGBMRegressor
 from download import DATASETS, FRESH, ROOT, checksum
 
 BAKERY_SOURCE = "https://github.com/Juli27co/French-bakery-daily-sales"
-HOURS = (0, 15, 17, 19)
+INTRADAY_HOURS = tuple(range(7, 21))
+EVENING_HOURS = (15, 17, 19)
+HOURS = (0, *INTRADAY_HOURS)
+MARKDOWN_START_HOUR = 15
 LAGS = ("lag1", "lag7", "lag14", "mean7", "mean28")
 CALENDAR = ("weekday", "month", "weekend")
 FRESH_IDS = ("city_id", "store_id", "product_id", "third_category_id")
@@ -22,6 +25,9 @@ BAKERY_DAILY_FEATURES = ["sku", "cutoff", *CALENDAR, *LAGS, "previous_price"]
 BAKERY_FEATURES = [
     *BAKERY_DAILY_FEATURES, "lag2", "lag3", "lag21", "lag28",
     "last_year_weekday", "weekly_median", "observed7", "day_sin", "day_cos", "full_sales_lag1", "full_sales_mean7",
+]
+BAKERY_INTRADAY_FEATURES = [
+    *BAKERY_FEATURES, "sold_before", "sold_recent", "shop_sold_before", "shop_sold_recent", "sold_before_lag7",
 ]
 MARKET_SKUS = 8
 SEED = 42
@@ -80,6 +86,17 @@ def bakery_features(sales):
     for cutoff in HOURS:
         target = selected.loc[selected.hour >= cutoff].groupby(["sku", "date"]).quantity.sum()
         daily = target.reindex(grid, fill_value=0).clip(lower=0).rename("target").reset_index()
+        # A check at the cutoff belongs to the target, never to the known sales features.
+        prior = selected.loc[selected.hour.lt(cutoff)]
+        recent = prior.loc[prior.hour.ge(cutoff - 2)]
+        for column, records in (("sold_before", prior), ("sold_recent", recent)):
+            totals = records.groupby(["sku", "date"]).quantity.sum().reindex(grid, fill_value=0)
+            daily[column] = totals.clip(lower=0).to_numpy()
+        store_prior = sales.loc[sales.hour.lt(cutoff)]
+        store_recent = store_prior.loc[store_prior.hour.ge(cutoff - 2)]
+        for column, records in (("shop_sold_before", store_prior), ("shop_sold_recent", store_recent)):
+            totals = records.groupby("date").quantity.sum()
+            daily[column] = daily.date.map(totals).fillna(0).clip(lower=0)
         daily["cutoff"] = cutoff
         daily["open"] = daily.date.isin(open_days)
         daily["observed"] = daily.target.where(daily.open)
@@ -87,6 +104,8 @@ def bakery_features(sales):
         horizons.append(daily)
     frame = pd.concat(horizons, ignore_index=True)
     temporal_features(frame, ["cutoff", "sku"])
+    frame["sold_before_lag7"] = (frame.sold_before.where(frame.open)
+        .groupby([frame.cutoff, frame.sku], sort=False).shift(7).astype("float32"))
     history = frame.groupby(["cutoff", "sku"], sort=False)["observed"]
     for lag in (2, 3, 21, 28):
         frame[f"lag{lag}"] = history.shift(lag).astype("float32")
@@ -163,15 +182,16 @@ def seasonal_level(frame):
 
 
 def fit_bakery_catboost(train, test, horizon, threads):
-    features = BAKERY_DAILY_FEATURES if horizon == "daily" else BAKERY_FEATURES
-    model = catboost(["sku"], threads, "RMSE" if horizon == "daily" else "MAE",
-                     iterations=300 if horizon == "daily" else 400)
-    model.fit(train[features], train.target)
+    features = BAKERY_DAILY_FEATURES if horizon == "daily" else BAKERY_INTRADAY_FEATURES
+    model = catboost(["sku"], threads, "RMSE" if horizon == "daily" else "MAE")
+    samples = train.loc[train.cutoff.isin((0, *EVENING_HOURS))] if horizon == "daily" else horizon_rows(train, horizon)
+    model.fit(samples[features], samples.target)
     return model, model.predict(test[features]).clip(min=0)
 
 
 def fit_bakery_lightgbm(train, test, horizon, threads, objective):
     samples = horizon_rows(train, horizon)
+    features = BAKERY_FEATURES if horizon == "daily" else BAKERY_INTRADAY_FEATURES
     target = samples.target
     if objective == "residual_l1":
         target = target - seasonal_level(samples)
@@ -180,8 +200,8 @@ def fit_bakery_lightgbm(train, test, horizon, threads, objective):
         max_bin=127, min_child_samples=35, random_state=SEED, n_jobs=threads, verbosity=-1,
         deterministic=True, force_col_wise=True,
     )
-    model.fit(samples[BAKERY_FEATURES], target, categorical_feature=["sku"])
-    prediction = model.predict(test[BAKERY_FEATURES])
+    model.fit(samples[features], target, categorical_feature=["sku"])
+    prediction = model.predict(test[features])
     if objective == "residual_l1":
         prediction += seasonal_level(test).to_numpy()
     return model, prediction.clip(min=0)
@@ -195,6 +215,8 @@ def select_bakery_models(train, threads):
     for horizon in ("daily", "evening"):
         errors = dict.fromkeys(("catboost", "baseline", *BAKERY_LIGHTGBM), 0.0)
         volume = 0.0
+        by_time = {name: dict.fromkeys(errors, 0.0) for name in ("beforeMarkdown", "markdown")}
+        volumes = dict.fromkeys(by_time, 0.0)
         for start in (first, end - pd.offsets.Day(28)):
             earlier = train.loc[train.date.lt(start)]
             by_date = train.loc[train.date.ge(start) & train.date.lt(start + pd.offsets.Day(28))]
@@ -203,12 +225,20 @@ def select_bakery_models(train, threads):
                 validation = validation.loc[validation.sku.lt(MARKET_SKUS)]
             actual = validation.target.to_numpy()
             volume += float(actual.sum())
-            errors["baseline"] += float(np.abs(validation.baseline.to_numpy() - actual).sum())
+            error = {"baseline": np.abs(validation.baseline.to_numpy() - actual)}
             _, prediction = fit_bakery_catboost(earlier, validation, horizon, threads)
-            errors["catboost"] += float(np.abs(prediction - actual).sum())
+            error["catboost"] = np.abs(prediction - actual)
             for objective in BAKERY_LIGHTGBM:
                 _, prediction = fit_bakery_lightgbm(earlier, validation, horizon, threads, objective)
-                errors[objective] += float(np.abs(prediction - actual).sum())
+                error[objective] = np.abs(prediction - actual)
+            for name, values in error.items():
+                errors[name] += float(values.sum())
+            if horizon == "evening":
+                before = validation.cutoff.to_numpy() < MARKDOWN_START_HOUR
+                for name, mask in (("beforeMarkdown", before), ("markdown", ~before)):
+                    volumes[name] += float(actual[mask].sum())
+                    for model, values in error.items():
+                        by_time[name][model] += float(values[mask].sum())
         objective = min(BAKERY_LIGHTGBM, key=errors.get)
         best = min(("catboost", "lightgbm"), key=lambda name: errors[objective if name == "lightgbm" else name])
         wape = {name: round(100 * errors[loss] / volume, 2)
@@ -217,6 +247,15 @@ def select_bakery_models(train, threads):
             "model": best, "lightgbmObjective": objective, "wape": wape,
             "start": day(first), "end": day(end - pd.offsets.Day(1)),
         }
+        if horizon == "evening":
+            selection[horizon]["byTime"] = {}
+            for name, values in by_time.items():
+                model = "catboost" if values["catboost"] <= values[objective] else "lightgbm"
+                selection[horizon]["byTime"][name] = {
+                    "model": model,
+                    "wape": {"catboost": round(100 * values["catboost"] / volumes[name], 2),
+                             "lightgbm": round(100 * values[objective] / volumes[name], 2)},
+                }
         print(f"bakery {horizon}: validation WAPE {wape}, selected {best} ({objective})", flush=True)
     return selection
 
@@ -262,8 +301,9 @@ def fit_bakery(train, test, directory, threads):
         light.booster_.save_model(str(directory / light_name))
         test.loc[rows.index, "catboost"] = cat_prediction
         test.loc[rows.index, "lightgbm"] = light_prediction
-        manifest[cat_name] = {"features": BAKERY_DAILY_FEATURES if horizon == "daily" else BAKERY_FEATURES}
-        manifest[light_name] = {"features": BAKERY_FEATURES, "targetOffset": objective == "residual_l1"}
+        manifest[cat_name] = {"features": BAKERY_DAILY_FEATURES if horizon == "daily" else BAKERY_INTRADAY_FEATURES}
+        manifest[light_name] = {"features": BAKERY_FEATURES if horizon == "daily" else BAKERY_INTRADAY_FEATURES,
+                                "targetOffset": objective == "residual_l1"}
     (directory / "features.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
     return selection
 
@@ -272,10 +312,10 @@ def split_summary(frame):
     return {"start": day(frame.date.min()), "end": day(frame.date.max()), "rows": len(frame)}
 
 
-def metrics(frame):
+def metrics(frame, models=("catboost", "lightgbm", "baseline")):
     scores = {}
     volume = frame.target.abs().sum()
-    for name in ("catboost", "lightgbm", "baseline"):
+    for name in models:
         error = frame[name] - frame.target
         scores[name] = {
             "mae": round(float(error.abs().mean()), 4),
@@ -306,13 +346,18 @@ def bakery_days(sales, test, articles):
                 "lightgbm": round(float(morning.lightgbm), 2),
                 "baseline": round(float(morning.baseline), 2),
                 "market": lookup.get((date, chosen[sku])),
-                "evening": [],
+                "intraday": [],
             }
-            remaining = {name: row[name] for name in ("catboost", "lightgbm")}
-            for hour in HOURS[1:]:
+            # Each hourly forecast incorporates newly observable checks and can be revised upward.
+            for hour in INTRADAY_HOURS:
                 prediction = result.loc[hour]
-                remaining = {name: min(value, round(float(prediction[name]), 2)) for name, value in remaining.items()}
-                row["evening"].append({"hour": hour, **remaining, "actual": int(prediction.target)})
+                row["intraday"].append({
+                    "hour": hour,
+                    "soldBefore": int(prediction.sold_before),
+                    "actual": int(prediction.target),
+                    **{name: round(float(prediction[name]), 2) for name in ("catboost", "lightgbm")},
+                })
+            row["evening"] = [step for step in row["intraday"] if step["hour"] in EVENING_HOURS]
             rows.append(row)
         days.append({"date": day(date), "products": rows})
     return days
@@ -341,6 +386,14 @@ def main():
     sales = read_bakery(datasets / "bakery.csv")
     train, test, articles = bakery_features(sales)
     selection = fit_bakery(train, test, models / "bakery", args.threads)
+    hourly = test.loc[test.cutoff.ne(0)].copy()
+    choices = selection["evening"]["byTime"]
+    hourly["recommended"] = np.where(
+        hourly.cutoff.lt(MARKDOWN_START_HOUR),
+        hourly[choices["beforeMarkdown"]["model"]],
+        hourly[choices["markdown"]["model"]],
+    )
+    hourly_models = ("recommended", "catboost", "lightgbm", "baseline")
     bakery = {
         "name": "French Bakery Daily Sales",
         "url": BAKERY_SOURCE,
@@ -349,8 +402,10 @@ def main():
         "test": split_summary(test),
         "metrics": metrics(test.loc[test.cutoff.eq(0)]),
         "showcaseMetrics": metrics(test.loc[test.cutoff.eq(0) & test.sku.lt(MARKET_SKUS)]),
+        "markdownStartHour": MARKDOWN_START_HOUR,
         "selection": selection,
-        "eveningMetrics": metrics(test.loc[test.cutoff.ne(0)]),
+        "intradayMetrics": metrics(hourly, hourly_models),
+        "eveningMetrics": metrics(hourly.loc[hourly.cutoff.isin(EVENING_HOURS)], hourly_models),
         "days": bakery_days(sales, test, articles),
     }
 
