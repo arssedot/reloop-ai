@@ -1,0 +1,77 @@
+import { archivePhoto, archivePrice, currencyNote, dates, forecastNames, forecastScore, nameOf, primaryForecast } from './history.js';
+import { quote } from './pricing-model.js';
+import { h, number, shopTime } from './ui.js';
+
+const closing = 20.5;
+
+export function showBusinessHistory(root, bakery, pricing = false) {
+  const dailyModel = primaryForecast(bakery);
+  const comparison = dailyModel === 'lightgbm' ? 'catboost' : 'lightgbm';
+  const eveningModel = primaryForecast(bakery, 'evening');
+  let date = bakery.days.at(-1).date;
+  let sku = 0;
+  let hour = 17;
+  root.innerHTML = `<div class="dashboard-title"><div><p class="kicker">French Bakery Daily Sales</p>
+    <h1>${pricing ? 'Вечерняя уценка' : 'Кабинет кофейни'}</h1></div>
+    <label class="select-label">Историческая смена<select id="history-day">${dates(bakery.days, date)}</select></label></div>
+    <p class="muted">${forecastScore(bakery)}
+    <a href="/#analytics">Сравнение моделей ↗</a></p>
+    <section class="panel dashboard-panel"><h2>План выпуска</h2><div class="table-scroll" id="production-plan"></div></section>
+    <section class="panel dashboard-panel" id="markdown"><div class="section-heading"><div><h2>Вечерняя уценка</h2>
+    <p class="muted">Введите остаток на выбранный час. В сценарии пекарня закрывается в 20:30, а минимальная цена составляет половину исходной.</p></div></div>
+    <form class="history-filters" id="markdown-inputs">
+      <label class="select-label">Позиция<select id="markdown-sku"></select></label>
+      <label class="select-label">Время<select id="markdown-hour"></select></label>
+      <label class="select-label">На витрине, шт.<input id="markdown-stock" type="number" min="0" max="10000" step="1" placeholder="Например, 12" inputmode="numeric"></label>
+    </form>
+    <div class="markdown-result" id="markdown-result" aria-live="polite"></div></section>
+    <p class="muted">${currencyNote()} Остатки и списания отсутствуют в кассовой истории. <a href="${h(bakery.url)}" target="_blank" rel="noopener">Источник данных ↗</a> · <a href="/market#photo-credits">Фото и лицензии ↗</a></p>`;
+  const plan = root.querySelector('#production-plan');
+  const products = root.querySelector('#markdown-sku');
+  const times = root.querySelector('#markdown-hour');
+  const stock = root.querySelector('#markdown-stock');
+  const result = root.querySelector('#markdown-result');
+  const data = () => bakery.days.find(day => day.date === date).products;
+
+  function simulate() {
+    const product = data().find(row => row.sku === sku);
+    const forecast = product.evening.find(row => row.hour === hour);
+    const price = product.market?.minPrice;
+    const demand = Math.ceil(forecast[eveningModel]);
+    const quantity = stock.valueAsNumber;
+    const ready = stock.value !== '' && stock.validity.valid && Number.isInteger(quantity);
+    const estimate = ready && price > 0
+      ? quote({ stock: quantity, reserved: 0, price, floor: Math.ceil(price / 2) },
+        { closing }, { hour }, () => ({ demand, source: eveningModel }))
+      : null;
+    result.innerHTML = `<dl class="pricing-metrics">
+      <div><dt>Прогноз продаж с ${shopTime(hour)} · ${forecastNames[eveningModel]}</dt><dd>${demand} шт.</dd></div>
+      <div><dt>Фактические продажи с ${shopTime(hour)}</dt><dd>${forecast.actual} шт.</dd></div>
+      <div><dt>Ожидаемый излишек при этом остатке</dt><dd>${ready ? `${Math.max(0, quantity - demand)} шт.` : '—'}</dd></div>
+      <div><dt>Рекомендованная цена</dt><dd>${estimate ? archivePrice(estimate.price) : '—'}</dd></div>
+    </dl><p class="muted">${estimate
+      ? `От ${archivePrice(price)} по минимальной цене позиции в чеках за смену · ${estimate.discount ? `−${estimate.discount}% по правилу уценки` : 'без скидки'}.`
+      : price > 0 ? 'Укажите целый остаток от 0 до 10 000 шт., чтобы рассчитать цену.' : 'Для этой даты нет положительной цены в чеках по позиции.'}</p>`;
+  }
+
+  function update() {
+    const items = data();
+    if (!items.some(row => row.sku === sku)) sku = items[0].sku;
+    plan.innerHTML = `<table><thead><tr><th scope="col">Позиция</th><th scope="col">${forecastNames[dailyModel]}, шт.</th>
+      <th scope="col">${forecastNames[comparison]}, шт.</th><th scope="col">Рекомендация выпуска, шт.</th><th scope="col">Факт, шт.</th></tr></thead>
+      <tbody>${items.map(row => `<tr><th scope="row"><div class="history-product">${archivePhoto(row.name) ? `<img src="${archivePhoto(row.name)}" width="48" height="40" alt="" loading="lazy">` : ''}
+      <div>${h(nameOf(row.name))}<small>${h(row.name)}</small></div></div></th>
+      <td>${number(row[dailyModel])}</td><td>${number(row[comparison])}</td><td><strong>${Math.ceil(row[dailyModel])}</strong></td><td>${row.actual}</td></tr>`).join('')}</tbody></table>`;
+    products.innerHTML = items.map(row => `<option value="${row.sku}"${row.sku === sku ? ' selected' : ''}>${h(nameOf(row.name))}</option>`).join('');
+    times.innerHTML = items.find(row => row.sku === sku).evening.map(row =>
+      `<option value="${row.hour}"${row.hour === hour ? ' selected' : ''}>${shopTime(row.hour)}</option>`).join('');
+    simulate();
+  }
+  root.querySelector('#history-day').addEventListener('change', event => { date = event.target.value; update(); });
+  products.addEventListener('change', () => { sku = Number(products.value); simulate(); });
+  times.addEventListener('change', () => { hour = Number(times.value); simulate(); });
+  stock.addEventListener('input', simulate);
+  root.querySelector('#markdown-inputs').addEventListener('submit', event => event.preventDefault());
+  update();
+  if (pricing) root.querySelector('#markdown').scrollIntoView();
+}

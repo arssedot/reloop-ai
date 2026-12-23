@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { fitDemand, fitWriteOff, quote } from '../src/pricing.mjs';
+import { fitWriteOff, quote, salesRate } from '../src/pricing.mjs';
 import { createApp } from '../src/server.mjs';
 import { verifyInitData } from '../src/telegram.mjs';
 
@@ -26,7 +26,7 @@ function initData(user, now = at) {
 async function fixture(t, options = {}) {
   let now = at;
   const botCalls = [];
-  const { server, notify } = createApp({ demo:true, dbPath:':memory:', username:'reloopaibot', posKey, clock:() => now, alerts:false,
+  const { server, notify } = createApp({ demo:true, catalogPath, dbPath:':memory:', username:'reloopaibot', posKey, clock:() => now, alerts:false,
     callBot:async (method, fields) => { botCalls.push({ method, ...fields }); }, ...options });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -52,7 +52,7 @@ async function fixture(t, options = {}) {
 test('Прогноз и ступени скидок сохраняют нижнюю границу цены', () => {
   const item = { stock:20, reserved:2, price:300, floor:170 };
   const shop = { closing:22 };
-  const baseline = fitDemand([]);
+  const baseline = salesRate([]);
   const afternoon = { weekday:2, hour:14 };
   assert.equal(quote(item, shop, afternoon, baseline).discount,0);
   assert.equal(quote(item, shop, afternoon, baseline, { discountStart:7, discountWindow:24 }).discount,15);
@@ -62,12 +62,9 @@ test('Прогноз и ступени скидок сохраняют нижн�
   assert.equal(quote(item, shop, { weekday:2, hour:20.5 }, baseline).discount,43);
   assert.equal(quote(item, shop, { weekday:2, hour:22 }, baseline).discount,0);
   assert.equal(quote({ ...item, price:2, floor:1 }, shop, { weekday:2, hour:16 }, baseline).discount,0);
-  const rows = Array.from({length:24},(_,i) => ({ weekday:i%7, rain:i%2, event:false, hours:4, sold:i%2 ? 2 : 8 }));
-  const predict = fitDemand(rows);
-  const dry = predict({ weekday:2, rain:false, hours:4 });
-  const rainy = predict({ weekday:2, rain:true, hours:4 });
-  assert.equal(dry.source,'model');
-  assert.ok(dry.demand > rainy.demand);
+  assert.deepEqual(baseline({ hours:4 }), { demand:null, source:'stock-only' });
+  const predict = salesRate([{ hours:2, sold:3 }, { hours:4, sold:9 }]);
+  assert.deepEqual(predict({ hours:3 }), { demand:6, source:'pos-rate' });
 });
 
 test('При одинаковом времени более быстрые продажи уменьшают излишек и скидку', () => {
@@ -144,11 +141,41 @@ test('Демо: бронь, идемпотентный повтор, защит�
   const demo = await other('/api/demo/business');
   assert.equal(demo.status,200);
   assert.deepEqual(demo.data,publicBefore.data);
-  assert.deepEqual(demo.data.orders,[]);
-  assert.deepEqual(demo.data.totals,{ revenue:0, grams:0, units:0 });
+  assert.equal(demo.data.name,'French Bakery Daily Sales');
+  assert.ok(demo.data.days.length > 0);
   const report = (await admin('/api/business/dashboard')).data;
   assert.equal(report.totals.revenue,offer.price * offer.available);
   assert.equal(report.totals.grams,offer.grams * offer.available);
+});
+
+test('Открытые витрины используют общий результат обучения и кассовый архив', async t => {
+  const { client } = await fixture(t, { catalogPath: undefined });
+  const guest = client();
+  const { data: report } = await guest('/api/insights');
+  const { data: bakery } = await guest('/api/demo/business');
+  const { data: catalog } = await guest('/api/catalog');
+  assert.deepEqual(bakery, report.bakery);
+  assert.ok(report.freshRetail.test.start > report.freshRetail.train.end);
+  assert.ok(report.bakery.test.start > report.bakery.train.end);
+  assert.ok(report.freshRetail.metrics.catboost.wape < report.freshRetail.metrics.baseline.wape);
+  assert.ok(report.bakery.metrics.catboost.wape < report.bakery.metrics.baseline.wape);
+  for (const [horizon, scores] of Object.entries({ daily: report.bakery.showcaseMetrics, evening: report.bakery.eveningMetrics })) {
+    const choice = report.bakery.selection[horizon];
+    const other = choice.model === 'lightgbm' ? 'catboost' : 'lightgbm';
+    assert.ok(choice.end < report.bakery.test.start);
+    assert.ok(choice.wape[choice.model] <= choice.wape[other]);
+    assert.ok(scores[choice.model].wape < scores.baseline.wape);
+  }
+  assert.equal((await guest('/demo/business/')).status, 200);
+  assert.equal((await guest('/bakery/croissant.jpg', { method:'HEAD' })).status, 200);
+  const sample = bakery.days.at(-1);
+  const archive = catalog.archive.days.at(-1);
+  assert.equal(sample.date, archive.date);
+  assert.ok(archive.products.length);
+  for (const { sku, name, ...actual } of archive.products) {
+    assert.deepEqual(actual, sample.products.find(product => product.sku === sku && product.name === name).market);
+  }
+  assert.equal((await guest('/api/orders', {method:'POST',body:{}})).status,404);
 });
 
 test('Истечение брони освобождает остаток, аллергены фильтруют каталог', async t => {

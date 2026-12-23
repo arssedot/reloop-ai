@@ -9,31 +9,14 @@ export function moscowTime(now) {
 
 const weekend = weekday => weekday === 0 || weekday === 6;
 
-function features({ weekday, rain, event, hours }) {
-  return [1, weekend(weekday) ? 1 : 0, rain ? 1 : 0, event ? 1 : 0, Math.min(8, hours) / 8];
-}
-
-export function fitDemand(history) {
-  if (history.length < 12) {
-    const hourly = history.length ? history.reduce((sum, row) => sum + row.sold / Math.max(row.hours, 0.5), 0) / history.length : 0.65;
-    return ({ hours }) => ({ demand: Math.round(hourly * Math.max(0, hours)), source: 'baseline' });
-  }
-  const samples = history.map(row => ({ x: features(row), y: Math.log1p(row.sold) }));
-  const weights = [0, 0, 0, 0, 0];
-  for (let step = 0; step < 220; step++) {
-    const gradient = [0, 0, 0, 0, 0];
-    for (const { x, y } of samples) {
-      const error = weights.reduce((total, weight, i) => total + weight * x[i], 0) - y;
-      x.forEach((value, i) => { gradient[i] += error * value; });
-    }
-    weights.forEach((value, i) => { weights[i] -= 0.16 * (gradient[i] / samples.length + (i ? 0.025 * value : 0)); });
-  }
-  return input => {
-    if (input.hours <= 0) return { demand: 0, source: 'model' };
-    const x = features(input);
-    const demand = Math.expm1(weights.reduce((total, weight, i) => total + weight * x[i], 0));
-    return { demand: Math.max(0, Math.round(demand)), source: 'model' };
-  };
+export function salesRate(history) {
+  const { sold, hours } = history.reduce((total, row) => ({
+    sold: total.sold + row.sold, hours: total.hours + row.hours,
+  }), { sold: 0, hours: 0 });
+  return ({ hours: remaining }) => ({
+    demand: hours ? Math.round((sold / hours) * Math.max(0, remaining)) : null,
+    source: hours ? 'pos-rate' : 'stock-only',
+  });
 }
 
 export function fitWriteOff(history) {
@@ -62,7 +45,7 @@ export function quote(item, shop, time, predict, { writeOff, discountStart = 15,
   const context = { ...signals, weekday: time.weekday, hours };
   const { demand, source } = predict(context);
   const stock = Math.max(0, item.stock - item.reserved);
-  const surplus = Math.max(0, stock - demand);
+  const surplus = Math.max(0, stock - (demand ?? 0));
   const risk = writeOff?.(context) ?? { rate: null, samples: 0 };
   let discount = 0;
   let extraDiscount = 0;

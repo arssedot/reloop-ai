@@ -6,3 +6,6 @@ data/
 *.sqlite*
 catalog.local.json
 *.log
+__pycache__/
+.venv/
+fixtures/forecast.json.tmp

@@ -19,22 +19,29 @@ async function waitForHealth() {
 await waitForHealth();
 const responses = await Promise.all([
   get('/market'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
-  get('/'), get('/manager.js'), get('/manager.css'), get('/shift.js'), get('/demo/business'), get('/api/demo/business'),
+  get('/'), get('/manager.js'), get('/manager.css'), get('/history.js'), get('/demo/business'), get('/api/demo/business'), get('/api/insights'),
+  get('/demo/business/'), get('/business-history.js'), get('/bakery/croissant.jpg', 'HEAD'),
 ]);
 for (const response of responses) assert.equal(response.status, 200, response.url);
 const [storefront, dashboard, simulator, model, api, asset, extendedAsset, manager] = responses;
 assert.match(await manager.text(), /план смены/i);
 assert.match(await storefront.text(), /ReLoop AI/);
 assert.match(await dashboard.text(), /кабинет кофейни/i);
-assert.match(await simulator.text(), /Как меняется скидка/);
+assert.match(await simulator.text(), /кабинет кофейни/i);
 assert.match(await model.text(), /export function quote/);
 assert.match(asset.headers.get('content-type'), /^image\/webp$/);
 assert.match(extendedAsset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
-assert.equal(catalog.shops.length, 6);
+assert.ok(catalog.archive.days.at(-1).products.length > 0);
 const dashboardDemo = await responses[12].json();
-assert.equal(dashboardDemo.demo, true);
-assert.equal(dashboardDemo.shops.length, 6);
-assert.deepEqual(dashboardDemo.orders, []);
-console.log('ReLoop AI: health, shift planner, storefront, business dashboard, pricing demo, images and demo catalog OK');
+const insights = await responses[13].json();
+assert.deepEqual(dashboardDemo, insights.bakery);
+assert.ok(insights.freshRetail.metrics.lightgbm);
+const bakery = insights.bakery;
+assert.ok(bakery.showcaseMetrics[bakery.selection.daily.model].wape < bakery.showcaseMetrics.baseline.wape);
+assert.ok(bakery.eveningMetrics[bakery.selection.evening.model].wape < bakery.eveningMetrics.baseline.wape);
+assert.match(await responses[14].text(), /кабинет кофейни/i);
+assert.match(await responses[15].text(), /showBusinessHistory/);
+assert.match(responses[16].headers.get('content-type'), /^image\/jpeg$/);
+console.log('ReLoop AI: health, cash register archive, model comparison and markdown dashboard OK');

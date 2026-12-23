@@ -2,6 +2,9 @@
 .github
 .env*
 data/
+.venv/
+ml/
+fixtures/forecast.json.tmp
 *.sqlite*
 catalog.local.json
 node_modules/

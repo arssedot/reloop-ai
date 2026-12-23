@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { body, json, staticContent } from './http.mjs';
+import { marketArchive, readInsights } from './insights.mjs';
 import { posUpdate } from './pos.mjs';
 import { ALLERGENS, CATEGORIES, distanceKm } from './pricing.mjs';
 import { AppError, bookingList, canSee, flags, idValid, integer, matches, nearbyShops, offersAt, openStore, publicOffer, readProfile, requireValue, transaction } from './store.mjs';
@@ -26,20 +27,10 @@ export function createApp(config) {
   const content = staticContent();
   const db = openStore(config.dbPath, config);
   const lookup = (id, now, user) => bookingList(db, now, user, id)[0];
-  let demonstration;
-
-  function publicDashboard() {
-    if (!demonstration) {
-      const sample = openStore(':memory:', { demo: true });
-      try {
-        const { shops, offers, time } = offersAt(sample, Date.UTC(2026, 11, 23, 15, 30), true);
-        demonstration = { shops, offers, time, orders: [], totals: { revenue: 0, grams: 0, units: 0 }, demo: true };
-      } finally {
-        sample.close();
-      }
-    }
-    return demonstration;
-  }
+  const insights = readInsights();
+  const historical = config.demo && !config.catalogPath;
+  const archive = historical && insights ? marketArchive(insights.bakery) : null;
+  const ensureInsights = () => requireValue(insights, 'Результаты обучения пока недоступны', 503);
 
   async function handle(request, response) {
     const now = clock();
@@ -57,8 +48,17 @@ export function createApp(config) {
       db.prepare('SELECT 1 FROM shop LIMIT 1').get();
       return json(response, { ok: true });
     }
-    if (method === 'GET' && pathname === '/api/demo/business') {
-      return json(response, publicDashboard());
+    if (method === 'GET' && (pathname === '/api/insights' || pathname === '/api/demo/business')) {
+      ensureInsights();
+      return json(response, pathname === '/api/insights' ? insights : insights.bakery);
+    }
+    if (historical && method === 'GET' && pathname === '/api/catalog') {
+      ensureInsights();
+      return json(response, { demo: true, archive });
+    }
+    if (historical && method === 'GET' && pathname === '/api/business/dashboard') {
+      ensureInsights();
+      return json(response, { history: insights.bakery });
     }
     if (method === 'POST' && pathname === '/api/pos/events') {
       requireValue(secretMatches(request.headers.authorization, config.posKey && `Bearer ${config.posKey}`), 'Требуется ключ POS', 401);
@@ -71,7 +71,9 @@ export function createApp(config) {
       const command = typeof text === 'string' && /^\/(start|help)(?:@\w+)?(?:\s|$)/i.exec(text)?.[1].toLowerCase();
       if (message?.chat?.type === 'private' && Number.isSafeInteger(message.from?.id) && message.from.id > 0 && Number.isSafeInteger(message.chat.id) && command) {
         db.prepare('INSERT OR REPLACE INTO bot_chat VALUES (?,?)').run(`tg:${message.from.id}`, String(message.chat.id));
-        const reply = command === 'help'
+        const reply = historical
+          ? 'Откройте архив французской пекарни и выберите дату, чтобы посмотреть ассортимент и цены в кассовых чеках.'
+          : command === 'help'
           ? 'Откройте витрину, выберите блюдо и количество. Код для самовывоза появится в разделе «Заказы». При получении покажите код на кассе. Настройки уведомлений находятся в профиле.'
           : 'Найдите выпечку и десерты со скидкой и забронируйте самовывоз.';
         await callBot('sendMessage', { chat_id: message.chat.id, text: reply, reply_markup: { inline_keyboard: [[webAppButton(config.publicUrl)]] } });
@@ -79,6 +81,7 @@ export function createApp(config) {
       return json(response, { ok: true });
     }
     if (!pathname.startsWith('/api/')) throw new AppError(404, 'Страница не найдена');
+    if (historical) throw new AppError(404, 'Действие доступно в подключённой точке');
 
     if (pathname.startsWith('/api/business/')) {
       requireValue((config.demo && !config.adminKey) || secretMatches(request.headers.authorization, config.adminKey && `Bearer ${config.adminKey}`), 'Введите ключ кабинета', 401);
@@ -187,7 +190,7 @@ export function createApp(config) {
 
   let notifying = false;
   async function notify() {
-    if (notifying) return;
+    if (historical || notifying) return;
     notifying = true;
     try {
       const { shops, offers, time } = offersAt(db, clock(), config.demo, config.pricingPolicy);
@@ -216,7 +219,7 @@ export function createApp(config) {
       else response.end();
     });
   });
-  if (config.token && config.publicUrl && config.alerts !== false) {
+  if (!historical && config.token && config.publicUrl && config.alerts !== false) {
     const timer = setInterval(() => notify().catch(() => console.error('Проверка подписок временно недоступна')), 60000);
     timer.unref();
     server.on('close', () => clearInterval(timer));

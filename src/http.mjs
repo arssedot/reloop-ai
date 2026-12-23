@@ -4,15 +4,17 @@ import { AppError, requireValue } from './store.mjs';
 const files = new Map([
   ['/', ['manager.html', 'text/html; charset=utf-8']],
   ['/manager.js', ['manager.js', 'application/javascript; charset=utf-8']],
-  ['/shift.js', ['shift.js', 'application/javascript; charset=utf-8']],
+  ['/history.js', ['history.js', 'application/javascript; charset=utf-8']],
   ['/manager.css', ['manager.css', 'text/css; charset=utf-8']],
   ['/market', ['index.html', 'text/html; charset=utf-8']],
   ['/business', ['business.html', 'text/html; charset=utf-8']],
   ['/demo/business', ['business.html', 'text/html; charset=utf-8']],
-  ['/demo/pricing', ['pricing-demo.html', 'text/html; charset=utf-8']],
+  ['/demo/business/', ['business.html', 'text/html; charset=utf-8']],
+  ['/demo/pricing', ['business.html', 'text/html; charset=utf-8']],
+  ['/demo/pricing/', ['business.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],
   ['/business.js', ['business.js', 'application/javascript; charset=utf-8']],
-  ['/pricing-demo.js', ['pricing-demo.js', 'application/javascript; charset=utf-8']],
+  ['/business-history.js', ['business-history.js', 'application/javascript; charset=utf-8']],
   ['/pricing-model.js', ['../src/pricing.mjs', 'application/javascript; charset=utf-8']],
   ['/ui.js', ['ui.js', 'application/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
@@ -21,6 +23,9 @@ const files = new Map([
   ['/food-extended.webp', ['assets/food-extended.webp', 'image/webp']],
   ['/brand.png', ['assets/brand.png', 'image/png']],
 ]);
+for (const name of ['tradition', 'croissant', 'chocolate', 'banette', 'baguette', 'grain', 'bread', 'sandwich']) {
+  files.set(`/bakery/${name}.jpg`, [`assets/bakery/${name}.jpg`, 'image/jpeg']);
+}
 
 export function json(response, data, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

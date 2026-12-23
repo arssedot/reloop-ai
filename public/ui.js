@@ -24,12 +24,14 @@ export const mapWidget = shop => yandexMap('/map-widget/v1/', shop, 16);
 export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body) });
-  const data = await response.json();
+  const isJson = response.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await response.json() : null;
   if (!response.ok) {
-    const error = new Error(data.error || 'Не удалось выполнить запрос');
+    const error = new Error(data?.error || (response.status >= 500 ? 'Сервис временно недоступен. Попробуйте обновить страницу.' : 'Не удалось выполнить запрос'));
     error.status = response.status;
     throw error;
   }
+  if (!isJson) throw new Error('Сервис вернул неожиданный ответ. Попробуйте обновить страницу.');
   return data;
 }
 

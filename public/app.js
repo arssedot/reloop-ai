@@ -1,4 +1,5 @@
 import { allergens, api, categories, feedback, h, mapLink, mapWidget, number, orderStates, rub, shopTime, time } from './ui.js';
+import { archivePhoto, currencyNote, dateOf, dates, nameOf, photoAttribution, priceRange } from './history.js';
 
 const telegram = window.Telegram?.WebApp;
 telegram?.ready();
@@ -7,9 +8,10 @@ const request = (path, options = {}) => api(path, { ...options, headers: telegra
 const content = document.querySelector('#content');
 const dialog = document.querySelector('#offer-dialog');
 const nav = document.querySelector('.navigation');
-document.querySelector('#local-business').hidden = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 let catalog, orders = [], distances = null, category = 'all', view = 'catalog', selectedMap = null;
 let loadSequence = 0;
+let archiveDay;
 
 const botLink = () => `https://t.me/${h(catalog.bot.replace(/^@/, ''))}`;
 const signin = () => `<section class="empty"><h2>Войдите через Telegram</h2><p>Откройте витрину в боте, чтобы бронировать, сохранять профиль и получать уведомления.</p><a class="button primary" href="${botLink()}">Открыть бота ↗</a></section>`;
@@ -98,11 +100,41 @@ function renderProfile() {
 }
 
 function render() {
-  if (view === 'catalog') renderCatalog();
+  if (catalog.archive) renderArchive();
+  else if (view === 'catalog') renderCatalog();
   else if (view === 'map') renderMap();
   else if (view === 'orders') renderOrders();
   else renderProfile();
   content.setAttribute('aria-busy', 'false');
+}
+
+function renderArchive() {
+  const { archive } = catalog;
+  const day = archive.days.find(row => row.date === archiveDay) || archive.days.at(-1);
+  archiveDay = day.date;
+  content.innerHTML = `<section class="archive-hero">
+    <div><p class="kicker">French Bakery Daily Sales</p><h1>Витрина пекарни</h1>
+    <p>Ассортимент и цены французской пекарни по кассовым чекам. Покупки и бронирование для архивных дат недоступны.</p></div>
+    <a class="button lime" href="/#forecast">Сравнить прогноз с продажами ↗</a>
+  </section>
+  <section class="offer-section" aria-labelledby="archive-title">
+    <div class="section-heading archive-heading"><div><p class="kicker">Архив продаж</p><h2 id="archive-title">Продано ${dateOf(day.date)}</h2></div>
+    <label class="select-label">Дата продаж<select id="archive-day">${dates(archive.days, day.date)}</select></label></div>
+    <div class="offer-grid">
+      ${day.products.map(row => `<article class="offer-card archive-card">${archivePhoto(row.name) ? `<img class="archive-photo" src="${archivePhoto(row.name)}" alt="" width="768" height="512" loading="lazy">` : ''}<div class="offer-body">
+      <p class="offer-shop">${h(row.name)}</p><h3>${h(nameOf(row.name))}</h3>
+      <div class="offer-bottom"><div><strong>${priceRange(row)}</strong><small>Цена за единицу в чеках</small></div>
+      <div><strong>${number(row.sales)} шт.</strong><small>Продано · ${number(row.receipts)} чеков</small></div></div></div></article>`).join('') ||
+      '<p class="empty">В выбранную дату нет продаж по этим позициям.</p>'}
+    </div>
+    <p class="muted archive-source">${currencyNote()} <a href="${h(archive.url)}" target="_blank" rel="noopener">Источник кассовых данных ↗</a></p>
+    <details class="muted archive-credits" id="photo-credits"><summary>Фотографии и лицензии</summary><p>Фото иллюстрируют виды выпечки. Изображения уменьшены и кадрированы в карточках.</p><ul>${photoAttribution()}</ul></details>
+  </section>`;
+  if (location.hash === '#photo-credits') {
+    const credits = content.querySelector('#photo-credits');
+    credits.open = true;
+    credits.scrollIntoView();
+  }
 }
 
 async function load(next = view) {
@@ -118,8 +150,11 @@ async function load(next = view) {
     if (sequence !== loadSequence) return;
     catalog = result;
     orders = history;
-    document.querySelector('#city').textContent = catalog.city;
-    document.querySelector('#mode').textContent = catalog.demo ? '· демонстрация' : '';
+    nav.hidden = Boolean(catalog.archive);
+    document.querySelector('#location').hidden = Boolean(catalog.archive);
+    document.querySelector('#local-business').hidden = Boolean(catalog.archive) || !local;
+    document.querySelector('#city').textContent = catalog.city || '';
+    document.querySelector('#mode').textContent = catalog.archive ? '· архив продаж' : catalog.demo ? '· демонстрация' : '';
     render();
   } catch (error) {
     if (sequence !== loadSequence) return;
@@ -127,6 +162,13 @@ async function load(next = view) {
     content.setAttribute('aria-busy', 'false');
   }
 }
+
+content.addEventListener('change', event => {
+  if (event.target.id !== 'archive-day') return;
+  archiveDay = event.target.value;
+  renderArchive();
+  document.querySelector('#archive-day').focus();
+});
 
 function showOffer(id) {
   const offer = catalog.offers.find(row => row.id === id);

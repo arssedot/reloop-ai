@@ -214,6 +214,18 @@ dialog input{width:88px;padding:6px 10px}
   .card{border-radius:15px}
   .primary,.secondary{padding-inline:11px}
 }
+.analysis-select{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.historical-legend span:nth-child(2):before{border-top:2px solid #476ab2}
+.historical-legend span:nth-child(3):before{border-top:2px dashed #677d73}
+.line.comparison{stroke:#476ab2;stroke-width:2}.line.selected-day{stroke:#ccd8d2;stroke-width:1}
+.historic-graph .plot{margin-bottom:32px}.historic-graph .past{stroke:#677d73}
+.chart-date{position:absolute;top:calc(100% + 6px);inset-inline:0;display:flex;justify-content:space-between;color:var(--muted);gap:8px}
+.chart-selection{padding:0 var(--inside) 16px;font-size:12px}
+.chart-selection.model-error:not(:empty){border-top:1px solid var(--border);padding-top:12px}.chart-selection.model-error:empty{display:none}
+.analysis-links{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.dataset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.methods{padding:var(--inside)}.methods p{margin:9px 0}.methods .text{margin-top:13px}
+@media(max-width:600px){.dataset-grid{grid-template-columns:1fr}.historic-graph .plot{min-height:144px}}
 @media(max-width:390px){
   :root{--pad:10px;--gap:10px;--inside:12px}
   .metric{padding:11px 9px}.metric strong{font-size:20px}
