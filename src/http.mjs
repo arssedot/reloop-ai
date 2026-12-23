@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AppError, requireValue } from './store.mjs';
 
@@ -49,7 +50,26 @@ export async function body(request) {
 }
 
 export function staticContent() {
-  return new Map([...files].map(([route, [name, type]]) => [route, {
-    type, data: readFileSync(new URL(`../public/${name}`, import.meta.url)),
+  const content = new Map([...files].map(([route, [name, type]]) => [route, {
+    type,
+    data: readFileSync(new URL(`../public/${name}`, import.meta.url)),
+    cache: type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache',
   }]));
+  const assets = [...content].filter(([, { type }]) => !type.startsWith('text/html'));
+  const hash = createHash('sha256');
+  for (const [route, { data }] of assets) hash.update(route).update('\0').update(data).update('\0');
+  const prefix = `/static/${hash.digest('hex').slice(0, 16)}`;
+  const assetPaths = new Set(assets.map(([route]) => route));
+
+  for (const entry of content.values()) {
+    if (!entry.type.startsWith('text/html')) continue;
+    entry.cache = 'no-store';
+    const html = entry.data.toString('utf8').replace(/\b(src|href)="(\/[^"]+)"/g, (original, attribute, route) =>
+      assetPaths.has(route) ? `${attribute}="${prefix}${route}"` : original);
+    entry.data = Buffer.from(html);
+  }
+  for (const [route, entry] of assets) {
+    content.set(prefix + route, { ...entry, cache: 'public, max-age=31536000, immutable' });
+  }
+  return content;
 }

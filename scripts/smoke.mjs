@@ -24,9 +24,19 @@ const responses = await Promise.all([
 ]);
 for (const response of responses) assert.equal(response.status, 200, response.url);
 const [storefront, dashboard, simulator, model, api, asset, extendedAsset, manager] = responses;
-assert.match(await manager.text(), /план смены/i);
-assert.match(await storefront.text(), /ReLoop AI/);
-assert.match(await dashboard.text(), /кабинет кофейни/i);
+const [managerHtml, storefrontHtml, dashboardHtml] = await Promise.all([manager.text(), storefront.text(), dashboard.text()]);
+assert.match(managerHtml, /план смены/i);
+assert.match(storefrontHtml, /ReLoop AI/);
+assert.match(dashboardHtml, /кабинет кофейни/i);
+const base = storefrontHtml.match(/src="(\/static\/[\da-f]{16})\/app\.js"/)?.[1];
+assert.ok(base, 'Витрина должна загружать скрипты по версионированным адресам');
+assert.ok(dashboardHtml.includes(`src="${base}/business.js"`));
+assert.ok(managerHtml.includes(`src="${base}/manager.js"`));
+const assetResponses = await Promise.all([
+  get(`${base}/app.js`), get(`${base}/business-history.js`), get(`${base}/style.css`), get(`${base}/bakery/croissant.jpg`, 'HEAD'),
+]);
+for (const response of assetResponses) assert.equal(response.status, 200, response.url);
+assert.match(assetResponses[3].headers.get('content-type'), /^image\/jpeg$/);
 assert.match(await simulator.text(), /кабинет кофейни/i);
 assert.match(await model.text(), /export function quote/);
 assert.match(asset.headers.get('content-type'), /^image\/webp$/);

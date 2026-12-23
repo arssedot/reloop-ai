@@ -31,7 +31,9 @@ export const archivePrice = cents => rub(cents * eurRub / 100);
 export const currencyNote = () => `Чеки пересчитаны по курсу <a href="${h(rateSource)}" target="_blank" rel="noopener">Банка России на ${dateOf(rateDate)}</a> · 1 € = ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 }).format(eurRub)} ₽.`;
 export const priceRange = ({ minPrice, maxPrice }) =>
   archivePrice(minPrice) === archivePrice(maxPrice) ? archivePrice(minPrice) : `${archivePrice(minPrice)} – ${archivePrice(maxPrice)}`;
-export const archivePhoto = name => Object.hasOwn(photoCredits, name) ? `/bakery/${photoCredits[name][0]}.jpg` : null;
+export const archivePhoto = name => Object.hasOwn(photoCredits, name)
+  ? new URL(`./bakery/${photoCredits[name][0]}.jpg`, import.meta.url).pathname
+  : null;
 export const photoAttribution = () => Object.entries(photoCredits).map(([name, [, file, author, license, link]]) =>
   `<li><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file)}" target="_blank" rel="noopener">${h(nameOf(name))}</a> · ${h(author)} · <a href="${h(link)}" target="_blank" rel="noopener">${h(license)}</a></li>`).join('');
 export const forecastNames = { catboost: 'CatBoost', lightgbm: 'LightGBM' };

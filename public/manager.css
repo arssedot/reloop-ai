@@ -119,8 +119,8 @@ thead th{font-size:12px;color:var(--muted);font-weight:550}
 tfoot td,tfoot th{font-weight:650;padding-block:16px}
 tbody tr:hover{background:#f7fbf9}
 td strong{color:var(--green)}
-.pic{width:36px;height:36px;background:url('/food-extended.webp') center top/300% 300% no-repeat;border-radius:9px;display:inline-block}
-.pic0{background:url('/food.webp') left center/300% auto}
+.pic{width:36px;height:36px;background:url('./food-extended.webp') center top/300% 300% no-repeat;border-radius:9px;display:inline-block}
+.pic0{background:url('./food.webp') left center/300% auto}
 .pic2{background:#ffefd7;display:grid;place-items:center}
 .pic2:before{content:'🥖';font-size:23px}
 .pic3{background-position:left top}

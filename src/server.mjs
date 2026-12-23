@@ -40,8 +40,8 @@ export function createApp(config) {
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src https://yandex.ru; base-uri 'none'; form-action 'self'; object-src 'none'");
     if ((method === 'GET' || method === 'HEAD') && content.has(pathname)) {
-      const { type, data } = content.get(pathname);
-      response.writeHead(200, { 'Content-Type': type, 'Cache-Control': type.startsWith('image/') ? 'public, max-age=3600' : 'no-cache' });
+      const { type, data, cache } = content.get(pathname);
+      response.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
       return response.end(method === 'HEAD' ? undefined : data);
     }
     if (method === 'GET' && pathname === '/healthz') {
