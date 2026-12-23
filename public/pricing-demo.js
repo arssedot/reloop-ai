@@ -5,6 +5,7 @@ const item = { stock: 8, reserved: 0, price: 290, floor: 145 };
 const shop = { closing: 22 };
 const rates = document.querySelector('#sales-rates');
 const time = document.querySelector('#pricing-time');
+const policy = document.querySelector('#pricing-policy');
 const writeOffScenario = document.querySelector('#write-off-scenario');
 const result = document.querySelector('#pricing-result');
 const comparison = document.querySelector('#scenario-results');
@@ -29,7 +30,8 @@ document.querySelector('#item-details').innerHTML = `
 
 function render() {
   const hour = Number(time.value);
-  const signals = { writeOff: writeOffForecasts[writeOffScenario.value] };
+  const timing = policy.value === 'shift' ? { discountStart: 7, discountWindow: 24 } : {};
+  const signals = { ...timing, writeOff: writeOffForecasts[writeOffScenario.value] };
   const rows = forecasts.map(({ rate, predict }) => ({ rate, ...quote(item, shop, { weekday: 2, hour }, predict, signals) }));
   const current = rows.find(row => row.rate === selectedRate);
   const soldFromStock = Math.min(current.stock, current.demand);
@@ -61,5 +63,6 @@ rates.addEventListener('click', event => {
   render();
 });
 time.addEventListener('change', render);
+policy.addEventListener('change', render);
 writeOffScenario.addEventListener('change', render);
 render();

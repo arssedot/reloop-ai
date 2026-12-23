@@ -119,7 +119,7 @@ export function matches(offer, profile) {
   return (!profile.categories.length || profile.categories.includes(offer.category)) && offer.allergens.every(a => !profile.allergens.includes(a));
 }
 
-export function offersAt(db, now, demo) {
+export function offersAt(db, now, demo, policy) {
   const time = moscowTime(now);
   if (demo) time.hour = 18.5;
   const shoppers = db.prepare('SELECT nearby FROM profile WHERE seen>?').all(now - 1800000);
@@ -133,10 +133,13 @@ export function offersAt(db, now, demo) {
   const writeOffs = db.prepare('SELECT weekday,rain,event,hours,available,quantity FROM write_off_history WHERE item=? ORDER BY rowid DESC LIMIT 180');
   const offers = items.map(item => {
     const shop = byId.get(item.shop);
-    const signals = { rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0, writeOff: fitWriteOff(writeOffs.all(item.id)) };
+    const signals = { ...policy, rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0, writeOff: fitWriteOff(writeOffs.all(item.id)) };
     const predict = fitDemand(history.all(item.id));
     const estimate = quote(item, shop, time, predict, signals);
-    const ladder = [6, 3.5, 1.5].map(hours => ({ hour: shop.closing - hours, ...quote(item, shop, { ...time, hour: shop.closing - hours }, predict, signals) }));
+    const firstDiscountHour = Math.max(policy?.discountStart ?? 15, shop.closing - (policy?.discountWindow ?? 6));
+    const ladderHours = [...new Set([firstDiscountHour, shop.closing - 3.5, shop.closing - 1.5])]
+      .filter(hour => hour >= firstDiscountHour && hour < shop.closing);
+    const ladder = ladderHours.map(hour => ({ hour, ...quote(item, shop, { ...time, hour }, predict, signals) }));
     return { id: item.id, name: item.name, category: item.category, description: item.description, allergens: JSON.parse(item.allergens), grams: item.grams,
       original: item.price, shop: shop.id, ...estimate, onHand: item.stock, reserved: item.reserved, floor: item.floor, ladder };
   });

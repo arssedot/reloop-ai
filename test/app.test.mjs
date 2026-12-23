@@ -53,6 +53,9 @@ test('Прогноз и ступени скидок сохраняют нижн�
   const item = { stock:20, reserved:2, price:300, floor:170 };
   const shop = { closing:22 };
   const baseline = fitDemand([]);
+  const afternoon = { weekday:2, hour:14 };
+  assert.equal(quote(item, shop, afternoon, baseline).discount,0);
+  assert.equal(quote(item, shop, afternoon, baseline, { discountStart:7, discountWindow:24 }).discount,15);
   assert.equal(quote(item, shop, { weekday:2, hour:16 }, baseline).discount,15);
   assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline).discount,30);
   assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline, { nearby:5 }).discount,25);
@@ -124,6 +127,8 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.equal(new Set(offers.map(row => row.shop)).size,shops.length);
   assert.equal(new Set(offers.map(row => row.category)).size,3);
   const offer = offers[0];
+  const publicBefore = await other('/api/demo/business');
+  assert.equal(publicBefore.status,200);
   const payload = { item:offer.id, quantity:offer.available, expected:offer.price, requestId:'reserve-test', payment:'demo_sbp' };
   assert.equal((await buyer('/api/orders',{method:'POST',body:{...payload, expected:offer.price-1}})).status,409);
   const reserve = await buyer('/api/orders',{method:'POST',body:payload});
@@ -136,6 +141,11 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.equal((await admin('/api/business/pickup',pickup)).status,200);
   assert.equal((await admin('/api/business/pickup',pickup)).status,200);
   assert.equal((await buyer('/api/orders')).data[0].state,'picked_up');
+  const demo = await other('/api/demo/business');
+  assert.equal(demo.status,200);
+  assert.deepEqual(demo.data,publicBefore.data);
+  assert.deepEqual(demo.data.orders,[]);
+  assert.deepEqual(demo.data.totals,{ revenue:0, grams:0, units:0 });
   const report = (await admin('/api/business/dashboard')).data;
   assert.equal(report.totals.revenue,offer.price * offer.available);
   assert.equal(report.totals.grams,offer.grams * offer.available);

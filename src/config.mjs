@@ -22,8 +22,16 @@ export function readConfig(env) {
   const dbPath = env.DB_PATH || `data/${demo ? 'reloop' : 'reloop-pilot'}.sqlite`;
   const adminKey = env.ADMIN_KEY || undefined;
   const posKey = env.POS_KEY || undefined;
+  const discountStart = Number(env.DISCOUNT_START_HOUR || 15);
+  const discountWindow = Number(env.DISCOUNT_WINDOW_HOURS || 6);
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT: целое число от 1 до 65535');
+  if (!Number.isInteger(discountStart) || discountStart < 0 || discountStart > 23) {
+    throw new Error('DISCOUNT_START_HOUR: целый час от 0 до 23');
+  }
+  if (!Number.isInteger(discountWindow) || discountWindow < 1 || discountWindow > 24) {
+    throw new Error('DISCOUNT_WINDOW_HOURS: от 1 до 24 часов');
+  }
   if (!demo && (!telegram.token || !telegram.webhookSecret || !telegram.publicUrl || !adminKey)) {
     throw new Error('Для пилота нужны TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, PUBLIC_URL и ADMIN_KEY');
   }
@@ -33,6 +41,7 @@ export function readConfig(env) {
 
   return {
     ...telegram, demo, port, adminKey, posKey,
+    pricingPolicy: { discountStart, discountWindow },
     host: env.HOST || '127.0.0.1',
     dbPath: dbPath === ':memory:' ? dbPath : resolve(dbPath),
     catalogPath: env.CATALOG_FILE || undefined,

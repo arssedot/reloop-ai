@@ -26,6 +26,20 @@ export function createApp(config) {
   const content = staticContent();
   const db = openStore(config.dbPath, config);
   const lookup = (id, now, user) => bookingList(db, now, user, id)[0];
+  let demonstration;
+
+  function publicDashboard() {
+    if (!demonstration) {
+      const sample = openStore(':memory:', { demo: true });
+      try {
+        const { shops, offers, time } = offersAt(sample, Date.UTC(2026, 11, 23, 15, 30), true);
+        demonstration = { shops, offers, time, orders: [], totals: { revenue: 0, grams: 0, units: 0 }, demo: true };
+      } finally {
+        sample.close();
+      }
+    }
+    return demonstration;
+  }
 
   async function handle(request, response) {
     const now = clock();
@@ -42,6 +56,9 @@ export function createApp(config) {
     if (method === 'GET' && pathname === '/healthz') {
       db.prepare('SELECT 1 FROM shop LIMIT 1').get();
       return json(response, { ok: true });
+    }
+    if (method === 'GET' && pathname === '/api/demo/business') {
+      return json(response, publicDashboard());
     }
     if (method === 'POST' && pathname === '/api/pos/events') {
       requireValue(secretMatches(request.headers.authorization, config.posKey && `Bearer ${config.posKey}`), 'Требуется ключ POS', 401);
@@ -66,7 +83,7 @@ export function createApp(config) {
     if (pathname.startsWith('/api/business/')) {
       requireValue((config.demo && !config.adminKey) || secretMatches(request.headers.authorization, config.adminKey && `Bearer ${config.adminKey}`), 'Введите ключ кабинета', 401);
       if (method === 'GET' && pathname === '/api/business/dashboard') {
-        const { shops, offers, time } = offersAt(db, now, config.demo);
+        const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy);
         const totals = db.prepare("SELECT COALESCE(SUM(price*quantity),0) AS revenue,COALESCE(SUM(grams*quantity),0) AS grams,COALESCE(SUM(quantity),0) AS units FROM booking WHERE state='picked_up'").get();
         return json(response, { shops, offers, time, totals, orders: bookingList(db, now), demo: config.demo });
       }
@@ -99,7 +116,7 @@ export function createApp(config) {
 
     const user = getIdentity(request, response, config, now);
     if (method === 'GET' && pathname === '/api/catalog') {
-      const { shops, offers, time } = offersAt(db, now, config.demo);
+      const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy);
       const profile = user ? readProfile(db, user) : null;
       const visible = offers.filter(offer => offer.discount > 0 && (!profile || (matches(offer, profile) && canSee(db, user, offer.shop, time.day))));
       return json(response, { shops: shops.map(({ id, name, address, lat, lon, closing }) => ({ id, name, address, lat, lon, closing })), offers: visible.map(publicOffer), profile,
@@ -145,7 +162,7 @@ export function createApp(config) {
           requireValue(replay.item === item && replay.quantity === quantity && replay.price === expected && replay.payment === payment, 'Этот запрос уже использован', 409);
           return replay.id;
         }
-        const { offers, time } = offersAt(db, bookedAt, config.demo);
+        const { offers, time } = offersAt(db, bookedAt, config.demo, config.pricingPolicy);
         const offer = offers.find(row => row.id === item);
         requireValue(offer && offer.discount && offer.surplus >= quantity && canSee(db, user, offer.shop, time.day) && matches(offer, readProfile(db, user)), 'Предложение больше недоступно в таком количестве', 409);
         requireValue(offer.price === expected, 'Цена изменилась. Обновите предложение перед бронью', 409);
@@ -173,7 +190,7 @@ export function createApp(config) {
     if (notifying) return;
     notifying = true;
     try {
-      const { shops, offers, time } = offersAt(db, clock(), config.demo);
+      const { shops, offers, time } = offersAt(db, clock(), config.demo, config.pricingPolicy);
       const entries = db.prepare(`SELECT s.*, c.chat FROM subscription s JOIN bot_chat c ON s.user=c.user
         ORDER BY s.shop,s.user`).all();
       for (const entry of entries) {

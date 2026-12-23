@@ -1,4 +1,4 @@
-import { batches, hours, originalPlan, scenarios, shift, sum, supply, validPlan } from './shift.js';
+import { batches, hours, originalPlan, scenarios, shift, subscriptionFee, sum, supply, validPlan } from './shift.js';
 import { feedback, rub, shopTime } from './ui.js';
 
 // Support Telegram menu buttons issued before the storefront moved.
@@ -35,7 +35,7 @@ rail.innerHTML = `<a href="#overview" class="brand"><img src="/brand.png" alt=""
   <nav aria-label="Управление пекарней"><small>Рабочее место</small>
   ${[...modules].map(([key,title]) => `<a href="#${key}">${icon(key)}${title}</a>`).join('')}
   <small>Для гостей</small><a href="/market">${icon('market')}Витрина${icon('external')}</a>
-  ${local ? `<a href="/business">${icon('plan')}Выдача заказов</a>` : ''}</nav>
+  ${local ? `<a href="/business">${icon('plan')}Выдача заказов</a>` : `<a href="/demo/business">${icon('plan')}Остатки и скидки</a>`}</nav>
   <div class="rail-foot"><button data-act="help">${icon('help')}Как устроено демо</button>
   <button data-act="reset">${icon('reset')}Сбросить демо</button></div>`;
 document.querySelector('#top').innerHTML = `<button id="menu" aria-label="Меню" aria-controls="rail" aria-expanded="false">${icon('menu')}</button>
@@ -169,13 +169,13 @@ function analytics() {
     `<select aria-label="Сценарий" id="scenario">${scenarios.map((s,i)=>`<option value="${i}" ${i===scenario?'selected':''}>${s.name}</option>`).join('')}</select>`) +
     `<div class="metrics">
     ${card('cash','Выручка',rub(item.revenue),'За месяц','mint')}
-    ${card('supply','Расходы',rub(item.expenses),scenario ? 'Включая подписку 30 000 ₽':'До внедрения','peach')}
+    ${card('supply','Расходы',rub(item.expenses),scenario ? `Включая подписку ${rub(subscriptionFee)}` : 'До внедрения','peach')}
     ${card('forecast','Чистая прибыль',rub(item.profit),`Прирост ${rub(change)}`,'blue')}
     ${card('analytics','Рентабельность',item.margin+'%','Цель от 10%','lemon')}</div>
     ${scenario===2?`<section class="card"><div class="card-head"><h2>Из чего складывается прирост прибыли</h2></div>
     <div class="drivers">${['Снижение дефицита','Продажа остатков','Цена и ассортимент','Сокращение выпуска','Закупки и порча','Сверхурочные','Подписка'].map((name,i)=>{
-      const value = [45,27,20,27,17,13,-30][i];
-      return `<div>${name}<div><i style="width:${Math.abs(value)*2}%;background:${value<0?'#ec9b6a':'#21936b'}"></i></div><b>${rub(value*1000)}</b></div>`;
+      const value = [45000,27000,20000,27000,17000,13000,-subscriptionFee][i];
+      return `<div>${name}<div><i style="width:${Math.abs(value)/500}%;background:${value<0?'#ec9b6a':'#21936b'}"></i></div><b>${rub(value)}</b></div>`;
     }).join('')}</div></section>`:''}
     <section class="card"><div class="card-head"><h2>Маржа по позициям за смену</h2></div>
     <p class="note">Выручка по прогнозу минус переменные затраты на весь план выпуска. Изменения смены влияют только на эту таблицу.</p>

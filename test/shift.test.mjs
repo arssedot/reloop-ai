@@ -57,8 +57,8 @@ test('Закупка округляется до упаковки, план вл
 });
 
 test('Сценарии прибыли и маршрут Mini App', () => {
-  assert.deepEqual(scenarios.map(s=>s.profit),[75000,135500,194000,260000]);
-  assert.equal(scenarios[2].profit-scenarios[0].profit,119000);
-  assert.equal(scenarios[2].margin,'11,8');
+  assert.deepEqual(scenarios.map(s=>s.profit),[75000,155500,214000,280000]);
+  assert.equal(scenarios[2].profit-scenarios[0].profit,139000);
+  assert.equal(scenarios[2].margin,'13,0');
   assert.equal(webAppButton('https://example.test/').web_app.url,'https://example.test/market');
 });

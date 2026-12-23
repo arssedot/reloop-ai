@@ -95,12 +95,14 @@ export function supply(rows) {
   });
 }
 
+export const subscriptionFee = 10000;
 export const scenarios = [
-  ['Исходный', 1500000, 1425000],
-  ['Консервативный', 1605000, 1469500],
-  ['Базовый', 1650000, 1456000],
-  ['Целевой', 1725000, 1465000],
-].map(([name, revenue, expenses]) => {
+  ['Исходный', 1500000, 1425000, 0],
+  ['Консервативный', 1605000, 1439500, subscriptionFee],
+  ['Базовый', 1650000, 1426000, subscriptionFee],
+  ['Целевой', 1725000, 1435000, subscriptionFee],
+].map(([name, revenue, operatingExpenses, subscription]) => {
+  const expenses = operatingExpenses + subscription;
   const profit = revenue - expenses;
   return { name, revenue, expenses, profit, margin: (100 * profit / revenue).toFixed(1).replace('.', ',') };
 });

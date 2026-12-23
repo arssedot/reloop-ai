@@ -57,7 +57,7 @@ export function fitWriteOff(history) {
   };
 }
 
-export function quote(item, shop, time, predict, { writeOff, ...signals } = {}) {
+export function quote(item, shop, time, predict, { writeOff, discountStart = 15, discountWindow = 6, ...signals } = {}) {
   const hours = Math.max(0, shop.closing - time.hour);
   const context = { ...signals, weekday: time.weekday, hours };
   const { demand, source } = predict(context);
@@ -66,7 +66,7 @@ export function quote(item, shop, time, predict, { writeOff, ...signals } = {}) 
   const risk = writeOff?.(context) ?? { rate: null, samples: 0 };
   let discount = 0;
   let extraDiscount = 0;
-  if (hours > 0 && hours <= 6 && time.hour >= 15 && surplus > 0) {
+  if (hours > 0 && hours <= discountWindow && time.hour >= discountStart && surplus > 0) {
     let ceiling = hours <= 1.5 ? 50 : hours <= 3.5 ? 30 : 15;
     if (signals.nearby >= 5 && hours > 1.5) ceiling = Math.max(15, ceiling - 5);
     const surplusFactor = Math.min(1, 2 * surplus / stock);

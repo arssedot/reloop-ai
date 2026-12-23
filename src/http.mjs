@@ -8,6 +8,7 @@ const files = new Map([
   ['/manager.css', ['manager.css', 'text/css; charset=utf-8']],
   ['/market', ['index.html', 'text/html; charset=utf-8']],
   ['/business', ['business.html', 'text/html; charset=utf-8']],
+  ['/demo/business', ['business.html', 'text/html; charset=utf-8']],
   ['/demo/pricing', ['pricing-demo.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'application/javascript; charset=utf-8']],
   ['/business.js', ['business.js', 'application/javascript; charset=utf-8']],

@@ -19,7 +19,7 @@ async function waitForHealth() {
 await waitForHealth();
 const responses = await Promise.all([
   get('/market'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
-  get('/'), get('/manager.js'), get('/manager.css'), get('/shift.js'),
+  get('/'), get('/manager.js'), get('/manager.css'), get('/shift.js'), get('/demo/business'), get('/api/demo/business'),
 ]);
 for (const response of responses) assert.equal(response.status, 200, response.url);
 const [storefront, dashboard, simulator, model, api, asset, extendedAsset, manager] = responses;
@@ -33,4 +33,8 @@ assert.match(extendedAsset.headers.get('content-type'), /^image\/webp$/);
 const catalog = await api.json();
 assert.equal(catalog.demo, true);
 assert.equal(catalog.shops.length, 6);
+const dashboardDemo = await responses[12].json();
+assert.equal(dashboardDemo.demo, true);
+assert.equal(dashboardDemo.shops.length, 6);
+assert.deepEqual(dashboardDemo.orders, []);
 console.log('ReLoop AI: health, shift planner, storefront, business dashboard, pricing demo, images and demo catalog OK');
