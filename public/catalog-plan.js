@@ -1,0 +1,290 @@
+import { currencyNote, dateOf, dates, forecastNames, period, nameOf, priceRange, primaryForecast } from './history.js';
+import { api, categories, h, number, rub, shopTime } from './ui.js';
+import { quote, salesRate, similarDemand } from './pricing-model.js';
+
+const modules = {
+  overview: ['Обзор смены', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
+  forecast: ['Спрос и остатки', 'M3 3v18h18 M6 15l5-6 4 3 6-8 M16 4h5v5'],
+  analytics: ['Расчёт скидки', 'M19 5L5 19 M9 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M19 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0'],
+  archive: ['Архив', 'M3 4h18v5H3z M5 9v12h14V9 M10 13h4'],
+};
+const icon = path => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+const main = document.querySelector('#main');
+const topBar = document.querySelector('#top');
+let plan, report, date, sku = 'all', selected = new URLSearchParams(location.search).get('shop');
+let product = '', key = '', sequence = 0;
+const shop = () => plan.shops.find(row => row.id === selected);
+const items = () => plan.offers.filter(item => item.shop === selected);
+const shopURL = () => '/demo/business?shop=' + encodeURIComponent(selected || '');
+const view = () => location.hash.slice(1);
+export const extraPages = new Map([
+  ['catalog','Товары кофеен'], ['stock','Спрос и остатки'], ['pricing','Расчёт скидки'],
+  ['archive','Архив'], ['training','Обучение моделей'],
+]);
+
+const sum = (rows, field) => rows.reduce((total, row) => total + row[field], 0);
+const heading = (title, subtitle, controls = '') => `<div class="heading"><div><h1>${title}</h1><p>${subtitle}</p></div>${controls}</div>`;
+const metric = (title, value, note, color, path) => `<article class="card metric">
+  <div><span class="tile ${color}">${icon(path)}</span>${title}</div><strong>${value} <em>шт.</em></strong><small>${note}</small></article>`;
+const day = () => report.bakery.days.find(row => row.date === date);
+const dailyModel = () => primaryForecast(report.bakery);
+const option = (id, name, current) => `<option value="${h(id)}"${id === current ? ' selected' : ''}>${h(name)}</option>`;
+
+function overview() {
+  const rows = items();
+  const discount = rows.filter(row => row.discount);
+  const title = 'Товары кофеен';
+  const subtitle = `${h(shop().address)} · До ${shopTime(shop().closing)} · ${plan.demo ? 'Демо, ' : ''}${shopTime(plan.time.hour)} МСК`;
+  const quick = `<div class="analysis-links"><button class="secondary" id="refresh">Обновить</button>
+    <a class="secondary" href="#stock">По часам</a><a class="primary" href="${shopURL()}">Витрина кофейни ↗</a></div>`;
+  if (!rows.length) return heading(title, subtitle, quick) + '<p>У этой точки пока нет товаров.</p>';
+  const total = Math.max(1, ...rows.map(row => Math.max(row.stock, row.demand)));
+  return heading(title, subtitle, quick) +
+    `<section class="metrics">
+      ${metric('Свободно', sum(rows,'stock'), 'Без активных броней', 'mint', modules.overview[1])}
+      ${metric('В бронях', sum(rows,'reserved'), 'Ожидают выдачи', 'blue', 'M4 7h16l1 14H3z M8 10V6a4 4 0 1 1 8 0v4')}
+      ${metric('Спрос', sum(rows,'demand'), 'Прогноз до закрытия', 'lemon', modules.forecast[1])}
+      ${metric('Со скидкой', sum(discount,'surplus'), 'Можно заказать сейчас', 'peach', modules.analytics[1])}
+    </section>
+    <div class="overview-grid">
+      <section class="card"><div class="card-head"><h2>До закрытия</h2></div>
+        <div class="bar-key"><span>Свободно</span><span>Ожидаемый спрос</span></div>
+        <div class="bars">${rows.map(row => `<div class="bar-row"><strong>${h(row.name)}</strong>
+          <div class="bar-pair">${['stock','demand'].map(field => `<div><i style="width:${100 * row[field] / total}%"></i><b>${row[field]}</b></div>`).join('')}</div></div>`).join('')}</div>
+      </section>
+      <section class="card advice"><h2>Рекомендации</h2>
+        ${rows.map(row => `<div class="suggest"><div><strong>${h(row.name)}</strong><small>${row.discount ? `Предложить ${row.surplus} шт. по ${rub(row.price)}` : row.stock ? 'Оставить обычную цену' : 'Свободных порций нет'}</small></div>
+        ${row.discount ? `<span class="delta decrease">−${row.discount}%</span>` : ''}</div>`).join('')}
+        <a class="text" href="#pricing" id="new-item">Проверить цену нового товара →</a>
+      </section>
+    </div>
+    <section class="card"><div class="card-head"><h2>Ассортимент кофейни</h2></div>
+    <div class="scroll"><table class="compact"><thead><tr><th>Товар</th><th>Свободно</th><th>Спрос</th><th>Излишек</th><th>Цена</th><th>Действие</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><th scope="row">${h(row.name)}<small>${row.source === 'similar' ? 'По похожим товарам' : 'По продажам кофейни'}</small></th>
+    <td data-label="Свободно">${row.stock} шт.</td><td data-label="Спрос">${row.demand} шт.</td><td data-label="Излишек">${row.surplus} шт.</td>
+    <td data-label="Цена">${row.discount ? `<del>${rub(row.original)}</del> ` : ''}<strong>${rub(row.price)}</strong></td>
+    <td><button class="text calculate" data-item="${h(row.id)}">Рассчитать →</button></td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+function salesChart() {
+  const { days } = report.bakery;
+  const model = dailyModel();
+  const points = days.map(({ products, date }) => {
+    const subset = sku === 'all' ? products : products.filter(row => String(row.sku) === sku);
+    return { date, actual: sum(subset, 'actual'), forecast: sum(subset, model), baseline: sum(subset, 'baseline') };
+  });
+  const scale = Math.max(1, Math.ceil(Math.max(...points.flatMap(row => [row.actual, row.forecast, row.baseline])) / 4));
+  const chartWidth = 640, chartHeight = 160;
+  const x = index => index * chartWidth / Math.max(1, points.length - 1);
+  const y = value => chartHeight - (chartHeight / 4) * value / scale;
+  const path = field => points.map((row, i) => `${i ? 'L' : 'M'}${x(i)} ${y(row[field])}`).join(' ');
+  const active = points.findIndex(row => row.date === date);
+  return `<section class="card graph historic-graph"><div class="card-head"><h2>Продажи и прогноз по дням</h2>
+    <label class="analysis-select">Позиция<select id="sku"><option value="all">Все товары</option>
+    ${days.at(-1).products.map(row => `<option value="${row.sku}"${sku === String(row.sku) ? ' selected' : ''}>${h(nameOf(row.name))}</option>`).join('')}</select></label></div>
+    <div class="legend historical-legend"><span>Прогноз</span><span>Базовый прогноз</span><span>Факт</span></div>
+    <div class="plot">
+      ${Array.from({ length: 5 }, (_, i) => `<div class="gridline" style="bottom:${25 * i}%"><span>${scale * i}</span></div>`).join('')}
+      <svg viewBox="0 0 ${chartWidth} ${chartHeight}" preserveAspectRatio="none" role="img" aria-label="Штуки за день. Сравнение продаж и прогноза.">
+        <path class="line selected-day" d="M${x(active)} 0V${chartHeight}"/>
+        <path class="line past" d="${path('actual')}"/><path class="line comparison" d="${path('baseline')}"/><path class="line" d="${path('forecast')}"/>
+      </svg><div class="chart-date"><span>${dateOf(points[0].date)}</span><span>${dateOf(points.at(-1).date)}</span></div>
+    </div>
+    <p class="chart-selection">Выбрано ${dateOf(date)} · Прогноз ${number(points[active].forecast)} шт. · Базовый прогноз ${number(points[active].baseline)} шт. · Факт ${number(points[active].actual)} шт.</p>
+    </section>`;
+}
+
+
+function forecast() {
+  const title = heading('Спрос и остатки', 'Сколько порций может понадобиться до закрытия, если запас не изменится.',
+    '<a href="#pricing" class="primary">Рассчитать новый товар →</a>');
+  const rows = items();
+  if (!rows.length) return title + '<p>У этой точки пока нет товаров.</p>';
+  const hours = [...new Set([plan.time.hour, ...rows[0].ladder.map(step => step.hour)])].sort((a,b) => a-b);
+  return title + rows.map(row => {
+    const steps = hours.map(hour => hour === plan.time.hour ? { ...row, hour } : row.ladder.find(step => step.hour === hour));
+    return `<section class="card"><div class="card-head"><div><h2>${h(row.name)}</h2>
+      <p>Свободно ${row.stock} шт. · В бронях ${row.reserved} шт.</p></div>
+      <button class="text" data-item="${h(row.id)}">Изменить расчёт →</button></div>
+      <div class="waves hourly">${steps.map(step => `<div class="task ${step.hour === plan.time.hour ? 'current' : ''}">
+        <strong>${shopTime(step.hour)}${step.hour === plan.time.hour ? ' · сейчас' : ''}</strong><b>${rub(step.price)}</b>
+        <small>Спрос до закрытия · ${step.demand} шт.</small>
+        <small>${step.discount ? `Со скидкой ${step.discount}% · ${step.surplus} шт.` : 'Без скидки'}</small>
+      </div>`).join('')}</div></section>`;
+  }).join('');
+}
+
+function calculator() {
+  const rows = items();
+  const current = rows.find(row => row.id === product);
+  if (!current) product = '';
+  const hour = Math.min(shop().closing, Math.floor(plan.time.hour * 2) / 2);
+  return heading('Расчёт скидки', 'Проверьте цену и количество порций до закрытия. Расчёт не меняет витрину.') +
+    `<div class="calc-layout"><form class="card calc-form" id="calculator">
+      <h2>Параметры товара</h2>
+      <label class="wide">Товар<select id="product" name="product">
+        ${option('','Новый товар',product)}${rows.map(row => option(row.id,row.name,product)).join('')}</select></label>
+      ${current ? '' : `<label class="wide">Название<input name="name" required maxlength="120" placeholder="Например, круассан с фисташкой"></label>
+        <label class="wide">Категория<select name="category">${Object.entries(categories).map(([id,title]) => option(id,title,'bakery')).join('')}</select></label>`}
+      <label>Обычная цена, ₽<input type="number" name="price" value="${current?.original ?? 250}" min="1" max="100000" required></label>
+      <label>Свободно, шт.<input type="number" name="stock" value="${current?.stock ?? 10}" min="0" max="10000" required></label>
+      <label class="wide">Время расчёта, МСК<select name="hour">${Array.from({length:2*(shop().closing-6)+1},(_,i) => 6+i/2)
+        .map(t => option(t,shopTime(t),Math.max(6,hour))).join('')}</select></label>
+      <button class="primary wide" type="submit">Рассчитать</button>
+    </form><section class="card estimate" id="estimate" aria-live="polite"></section></div>`;
+}
+
+function simulate() {
+  const form = document.querySelector('#calculator');
+  const result = document.querySelector('#estimate');
+  const data = new FormData(form);
+  const current = items().find(row => row.id === product);
+  if (!form.matches(':valid') || (!current && !data.get('name').trim())) {
+    result.innerHTML = '<h2>Рекомендация</h2><p>Заполните название, цену и свободный остаток. Для товара без истории возьмём продажи похожих позиций.</p>';
+    return;
+  }
+  const price = Number(data.get('price')), stock = Number(data.get('stock')), hour = Number(data.get('hour'));
+  const item = { name:current?.name ?? data.get('name'), category:current?.category ?? data.get('category'),
+    price, stock, reserved:0, floor:current ? Math.min(current.floor,price) : Math.ceil(price / 2) };
+  const local = current?.source === 'pos-rate';
+  const predict = local ? salesRate([current.sales]) : ({hours}) => similarDemand(item, plan.profiles, hours);
+  const { demand, surplus, discount, price:final } = quote(item, shop(), { ...plan.time, hour }, predict,
+    { ...plan.policy, nearby:(current ?? items()[0])?.busy ? 5 : 0, writeOff:() => current?.writeOff ?? {rate:null} });
+  const units = discount ? surplus : 0;
+  result.innerHTML = `<div class="result-head"><small>Рекомендованная цена</small><strong>${rub(final)}</strong>
+    <p>${h(item.name)} · ${discount ? `Скидка ${discount}%` : 'Без скидки'}</p></div>
+    <dl><div><dt>Спрос до ${shopTime(shop().closing)}</dt><dd>${demand} шт.</dd></div>
+    <div><dt>По обычной цене</dt><dd>${stock-units} шт.</dd></div><div><dt>Со скидкой</dt><dd>${units} шт.</dd></div></dl>
+    <p>${hour >= shop().closing ? 'Кофейня закрыта.' : !stock ? 'Свободных порций нет.' : discount ? `Предложите ${units} шт. по ${rub(final)}. Остальные оставьте по обычной цене.` : surplus ? 'Сейчас уценка не предусмотрена.' : 'Спрос может покрыть весь остаток.'}</p>
+    <small>${local ? 'По продажам этой позиции в кофейне.' : 'Оценка по похожим товарам. При небольшом остатке проверьте рекомендацию вручную.'}</small>
+    <a class="text" href="#training">Как проверяли прогноз →</a>`;
+}
+
+function archive() {
+  const model = dailyModel();
+  const rows = day().products.filter(row => sku === 'all' || String(row.sku) === sku);
+  return heading('Архив продаж', 'Французская пекарня · Закрытые смены', `<label class="analysis-select">Дата смены<select id="day">${dates(report.bakery.days, date)}</select></label>`) +
+    salesChart() +
+    `<section class="card"><div class="card-head"><h2>Продажи за смену</h2><a class="text" href="/archive">Расчёт по чекам ↗</a></div>
+    <div class="scroll"><table class="compact"><thead><tr><th>Товар</th><th>Прогноз</th><th>Продано</th><th>Чеков</th><th>Цена</th></tr></thead><tbody>
+    ${rows.map(row => `<tr><th scope="row">${h(nameOf(row.name))}</th><td data-label="Прогноз">${number(row[model])}</td><td data-label="Продано">${row.actual}</td>
+    <td data-label="Чеков">${row.market?.receipts ?? '—'}</td><td data-label="Цена">${row.market ? priceRange(row.market) : '—'}</td></tr>`).join('')}</tbody></table></div></section>
+    <p>${currencyNote()}</p>`;
+}
+
+function training() {
+  const { bakery, freshRetail, newProducts } = report;
+  const labels = {catboost:'CatBoost',lightgbm:'LightGBM',combined:'Среднее двух прогнозов',rounded:'После округления',recommended:'Выбор по времени',baseline:'Базовый прогноз'};
+  const scores = (title, values) => `<section class="card"><div class="card-head"><h2>${title}</h2></div>
+    <div class="scroll"><table class="compact"><thead><tr><th>Расчёт</th><th>MAE</th><th>RMSE</th><th>WAPE</th></tr></thead><tbody>
+    ${Object.entries(labels).filter(([id]) => values[id]).map(([id,label]) => {
+      const row = values[id];
+      return `<tr><th scope="row">${label}</th><td data-label="MAE">${number(row.mae)}</td><td data-label="RMSE">${number(row.rmse)}</td><td data-label="WAPE">${row.wape == null ? '—' : number(row.wape)+'%'}</td></tr>`;
+    }).join('')}</tbody></table></div></section>`;
+  const source = (dataset, text) => `<article class="card methods"><h2>${h(dataset.name)}</h2>
+    <p>${number(dataset.history.rows)} строк · ${period(dataset.history)}</p>
+    <p>Обучение · ${period(dataset.train)}<br>Проверка · ${period(dataset.test)}</p><p>${text}</p>
+    <a class="text" href="${h(dataset.url)}" target="_blank" rel="noopener">Источник данных ↗</a></article>`;
+  const score = newProducts.metrics.rounded;
+  return heading('Обучение моделей','Данные, проверка и ограничения прогноза', '<a class="primary" href="#pricing">Проверить новый товар →</a>') +
+    `<section class="card methods"><h2>Как рассчитывается спрос на новинки</h2>
+      <p>CatBoost и LightGBM обучены на ${number(newProducts.train.rows)} примерах для ${newProducts.items} позиций за период ${period(newProducts.train)}. Один пример — продажи одного товара от выбранного времени до закрытия.</p>
+      <p>Название и категория определяют группу похожих товаров. Обе модели учитывают эту группу, день недели и время до закрытия. Приложение усредняет прогнозы в штуках и округляет до целого. После поступления истории с кассы используется собственный темп продаж товара.</p>
+      <p>Проверка · ${period(newProducts.test)}. Взяли ${number(newProducts.test.rows)} примеров для трёх товаров, которых модели не видели при обучении. Это слойка с яблоком, флан и сэндвич с ветчиной и сыром.</p>
+      <p class="caution"><strong>Ошибка в среднем ${number(score.mae)} шт.</strong> Сумма абсолютных ошибок составляет ${number(score.wape)}% от объёма продаж. При небольших остатках перепроверьте рекомендацию вручную. Точность на новых кофейнях ещё не измерена.</p>
+    </section>` + scores('Товары без собственной истории',newProducts.metrics) +
+    `<section class="card methods"><h2>Как читать таблицы</h2><p>MAE показывает среднюю абсолютную ошибку, RMSE сильнее учитывает крупные промахи. WAPE сравнивает сумму абсолютных ошибок с объёмом продаж. Чем меньше значение, тем точнее прогноз.</p></section>
+    <div class="dataset-grid">${source(bakery,'Для архива используются отдельные модели с историей продаж каждой позиции. Они сравниваются на более ранних сменах.')}
+    ${source(freshRetail,'Отдельная проверка на розничных магазинах. Объёмы нормированы и не измеряются в штуках. Эти данные не задают цены в кофейнях.')}</div>
+    <section class="card methods"><h2>Выбор модели для архива</h2>
+    <p>Период выбора · ${period(bakery.selection.daily)}. План выпуска рассчитывает ${forecastNames[primaryForecast(bakery)]}. До начала уценки работает ${forecastNames[primaryForecast(bakery,'evening',7)]}, после начала — ${forecastNames[primaryForecast(bakery,'evening',bakery.markdownStartHour)]}.</p>
+    <a class="text" href="#archive">Открыть архив смен →</a></section>` +
+    scores('Архив · восемь позиций за день',bakery.showcaseMetrics) + scores('Пекарня · все позиции за день',bakery.metrics) +
+    scores('Пекарня · прогноз с 07:00 до 20:00',bakery.intradayMetrics) + scores('Пекарня · вечерние продажи',bakery.eveningMetrics) +
+    scores('FreshRetailNet · нормированные продажи',freshRetail.metrics);
+}
+
+async function render(refresh = false) {
+  const id = ++sequence;
+  const page = view();
+  if (!extraPages.has(page)) return;
+  const header = topBar.querySelector('.shop');
+  main.setAttribute('aria-busy','true');
+  try {
+    if (page === 'archive' || page === 'training') {
+      header.innerHTML = '<strong>ReLoop AI</strong><span>Данные и прогнозы</span>';
+      if (!report) report = await api('/api/insights');
+      if (id !== sequence) return;
+      date ||= report.bakery.days.at(-1).date;
+      main.innerHTML = page === 'training' ? training() : archive();
+      return;
+    }
+    if (!plan || refresh) {
+      const data = await api('/api/plan', {headers:key ? {Authorization:'Bearer ' + key} : {}});
+      if (id !== sequence) return;
+      plan = data;
+    }
+    if (!shop()) selected = plan.shops[0]?.id;
+    if (!shop()) {
+      header.innerHTML = '';
+      main.innerHTML = '<section class="card methods"><h1>Пока нет кофеен</h1><p>Подключите каталог заведения.</p><button id="refresh" class="secondary">Обновить</button></section>';
+      return;
+    }
+    header.innerHTML = `<label class="analysis-select">Кофейня<select id="shop-filter">${plan.shops.map(row => option(row.id,row.name,selected)).join('')}</select></label>`;
+    document.querySelector('#cafe-link').href = shopURL();
+    main.innerHTML = page === 'pricing' ? calculator() : page === 'stock' ? forecast() : overview();
+    if (page === 'pricing') simulate();
+  } catch (error) {
+    if (id !== sequence) return;
+    header.innerHTML = '';
+    if (error.status === 401) {
+      main.innerHTML = `<form id="login" class="card calc-form"><h2>Вход в аналитику</h2><label class="wide">Ключ кабинета<input type="password" name="key" required></label>
+        ${key ? '<p class="wide" role="alert">Проверьте ключ</p>' : ''}<button class="primary wide">Войти</button></form>`;
+    } else main.innerHTML = `<section class="card methods"><p>${h(error.message)}</p><button id="refresh" class="secondary">Повторить</button></section>`;
+  } finally { if (id === sequence) main.setAttribute('aria-busy','false'); }
+}
+
+topBar.addEventListener('change', event => {
+  if (event.target.id !== 'shop-filter') return;
+  selected = event.target.value;
+  product = '';
+  const url = new URL(location.href);
+  url.searchParams.set('shop', selected);
+  history.replaceState(null, '', url);
+  render();
+  document.querySelector('#shop-filter')?.focus();
+});
+main.addEventListener('change', event => {
+  if (!extraPages.has(view())) return;
+  if (event.target.id === 'day') date = event.target.value;
+  else if (event.target.id === 'sku') sku = event.target.value;
+  else if (event.target.id === 'product') product = event.target.value;
+  else return;
+  render();
+  document.getElementById(event.target.id)?.focus();
+});
+main.addEventListener('input', event => {
+  if (event.target.closest('#calculator') && event.target.id !== 'product') simulate();
+});
+main.addEventListener('submit', event => {
+  event.preventDefault();
+  if (event.target.id === 'login') { key = event.target.elements.key.value.trim(); render(true); }
+  else {
+    simulate();
+    document.querySelector('#estimate').scrollIntoView({ block:'nearest' });
+  }
+});
+main.addEventListener('click', event => {
+  if (event.target.closest('#refresh')) render(true);
+  if (event.target.closest('a[href="#pricing"]')) product = '';
+  const button = event.target.closest('[data-item]');
+  if (button) { product = button.dataset.item; location.hash = 'pricing'; }
+});
+export function switchPage(page) {
+  ++sequence;
+  main.setAttribute('aria-busy','false');
+  if (extraPages.has(page)) {
+    main.innerHTML = '<section class="card methods">Загружаем данные…</section>';
+    render(true);
+  }
+}

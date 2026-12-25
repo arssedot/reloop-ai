@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import demand from '../fixtures/demand.json' with { type: 'json' };
 
 export function readInsights() {
   const file = new URL('../fixtures/forecast.json', import.meta.url);
@@ -7,19 +8,9 @@ export function readInsights() {
     if (report.version !== 1 || !report.bakery?.days?.length || !report.freshRetail?.metrics) {
       throw new Error('Неизвестный формат результатов обучения');
     }
-    return report;
+    return { ...report, newProducts: demand.info };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return null;
   }
-}
-
-export function marketArchive({ name, url, days }) {
-  return {
-    name, url,
-    days: days.map(({ date, products }) => ({
-      date,
-      products: products.filter(product => product.market).map(({ sku, name, market }) => ({ sku, name, ...market })),
-    })),
-  };
 }

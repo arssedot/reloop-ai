@@ -4,8 +4,7 @@ import { showBusinessHistory } from './business-history.js';
 const dashboard = document.querySelector('#dashboard');
 const logout = document.querySelector('#logout');
 const path = location.pathname.replace(/\/$/, '');
-const pricing = path === '/demo/pricing';
-const publicDemo = path === '/demo/business' || pricing;
+const publicDemo = path === '/archive';
 let key = '', currentShop = '', report;
 let loadSequence = 0;
 const request = (path, options = {}) => api(`/api/business/${path}`, { ...options, headers: key ? { Authorization:`Bearer ${key}` } : {} });
@@ -39,7 +38,7 @@ function render() {
     <section class="panel dashboard-panel"><div class="section-heading"><div><p class="kicker">Планирование и цена</p><h2>Остатки и прогноз</h2></div>
     <label class="select-label">Точка<select id="shop-filter"><option value="">Все точки</option>${shops.map(shop => `<option value="${h(shop.id)}" ${currentShop === shop.id ? 'selected' : ''}>${h(shop.name)}</option>`).join('')}</select></label></div>
     ${items.length ? `<div class="table-scroll"><table><thead><tr><th scope="col">Позиция</th><th scope="col">На витрине / в бронях</th><th scope="col">Прогноз продаж</th><th scope="col">Излишек</th><th scope="col">Прогноз списаний</th><th scope="col">Цена сейчас</th><th scope="col">Остаток</th></tr></thead><tbody>
-    ${items.map(item => `<tr><th scope="row"><strong>${h(item.name)}</strong><small>${h(shops.find(shop => shop.id === item.shop)?.name)}</small></th><td>${item.onHand} / ${item.reserved}</td><td>${item.demand === null ? '—<small>Нет истории продаж POS</small>' : `${item.demand} шт.<small>По темпу продаж POS</small>`}</td>
+    ${items.map(item => `<tr><th scope="row"><strong>${h(item.name)}</strong><small>${h(shops.find(shop => shop.id === item.shop)?.name)}</small></th><td>${item.onHand} / ${item.reserved}</td><td>${item.demand === null ? '—<small>Нет истории продаж POS</small>' : `${item.demand} шт.<small>${item.source === 'similar' ? 'По похожим товарам' : 'По продажам точки'}</small>`}</td>
     <td>${item.surplus} шт.${item.demand === null ? '<small>Доступный остаток</small>' : ''}</td><td>${item.writeOff.expected === null ? `<small>Мало данных · ${item.writeOff.samples}/4</small>` : `<strong>${number(item.writeOff.expected)} шт.</strong><small>${item.writeOff.samples} наблюд.</small>`}</td>
     <td><strong>${rub(item.price)}</strong><small>${item.discount ? `−${item.discount}%` : 'Без скидки'}${item.writeOff.extraDiscount ? ` · +${item.writeOff.extraDiscount} п.п. за риск списания` : ''}</small></td>
     <td><form class="stock-form" data-stock="${h(item.id)}"><input type="number" name="quantity" min="0" max="10000" value="${item.onHand}" required aria-label="Остаток: ${h(item.name)}"><button class="button outline" type="submit">Сохранить</button></form></td></tr>`).join('')}
@@ -58,7 +57,7 @@ async function load(message) {
   try {
     const result = await (publicDemo ? loadHistory() : request('dashboard'));
     if (sequence !== loadSequence) return;
-    if (publicDemo || result.history) showBusinessHistory(dashboard, publicDemo ? result : result.history, pricing);
+    if (publicDemo) showBusinessHistory(dashboard, result);
     else {
       report = result;
       render();

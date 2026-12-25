@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ALLERGENS, CATEGORIES, distanceKm, fitWriteOff, moscowTime, quote, salesRate } from './pricing.mjs';
+import { ALLERGENS, CATEGORIES, distanceKm, fitWriteOff, moscowTime, quote, salesRate, similarDemand } from './pricing.mjs';
+import demand from '../fixtures/demand.json' with { type: 'json' };
 
 export class AppError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -92,6 +93,7 @@ export function matches(offer, profile) {
 
 export function offersAt(db, now, demo, policy) {
   const time = moscowTime(now);
+  const profiles = { weekday:time.weekday, families:demand.families, catboost:demand.catboost, lightgbm:demand.lightgbm };
   if (demo) time.hour = 18.5;
   const shoppers = db.prepare('SELECT nearby FROM profile WHERE seen>?').all(now - 1800000);
   const nearCounts = new Map();
@@ -105,16 +107,23 @@ export function offersAt(db, now, demo, policy) {
   const offers = items.map(item => {
     const shop = byId.get(item.shop);
     const signals = { ...policy, rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0, writeOff: fitWriteOff(writeOffs.all(item.id)) };
-    const predict = salesRate(history.all(item.id));
+    const sales = history.all(item.id).reduce((total, row) =>
+      ({ hours: total.hours + row.hours, sold: total.sold + row.sold }), { hours:0, sold:0 });
+    const localRate = salesRate([sales]);
+    const predict = context => {
+      const local = localRate(context);
+      return local.demand === null ? similarDemand(item, profiles, context.hours) : local;
+    };
     const estimate = quote(item, shop, time, predict, signals);
     const firstDiscountHour = Math.max(policy?.discountStart ?? 15, shop.closing - (policy?.discountWindow ?? 6));
     const ladderHours = [...new Set([firstDiscountHour, shop.closing - 3.5, shop.closing - 1.5])]
       .filter(hour => hour >= firstDiscountHour && hour < shop.closing);
     const ladder = ladderHours.map(hour => ({ hour, ...quote(item, shop, { ...time, hour }, predict, signals) }));
     return { id: item.id, name: item.name, category: item.category, description: item.description, allergens: JSON.parse(item.allergens), grams: item.grams,
-      original: item.price, shop: shop.id, ...estimate, onHand: item.stock, reserved: item.reserved, floor: item.floor, ladder };
+      original: item.price, shop: shop.id, ...estimate, onHand: item.stock, reserved: item.reserved, floor: item.floor, ladder,
+      busy: signals.nearby >= 5, sales };
   });
-  return { shops, offers, time };
+  return { shops, offers, time, profiles };
 }
 
 export function canSee(db, user, shop, day) {

@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json ./
 COPY src/ ./src/
 COPY public/ ./public/
-COPY fixtures/forecast.json ./fixtures/
+COPY fixtures/forecast.json fixtures/catalog.json fixtures/demand.json ./fixtures/
 COPY scripts/setup-telegram.mjs ./scripts/
 RUN install -d -o node -g node /app/data
 

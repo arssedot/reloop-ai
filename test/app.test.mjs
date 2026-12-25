@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { fitWriteOff, quote, salesRate } from '../src/pricing.mjs';
+import { fitWriteOff, quote, salesRate, similarDemand, scoreTrees } from '../src/pricing.mjs';
+import demand from '../fixtures/demand.json' with { type: 'json' };
+import { mapWidget } from '../public/ui.js';
 import { createApp } from '../src/server.mjs';
 import { verifyInitData } from '../src/telegram.mjs';
 
@@ -148,12 +150,13 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.equal(report.totals.grams,offer.grams * offer.available);
 });
 
-test('Открытые витрины используют общий результат обучения и кассовый архив', async t => {
+test('Кабинет и аналитика используют общий результат обучения и кассовый архив', async t => {
   const { client } = await fixture(t, { catalogPath: undefined });
   const guest = client();
   const { data: report } = await guest('/api/insights');
   const { data: bakery } = await guest('/api/demo/business');
-  const { data: catalog } = await guest('/api/catalog');
+  const { data: dashboard } = await guest('/api/business/dashboard');
+  assert.ok(dashboard.offers.length && !dashboard.history);
   assert.deepEqual(bakery, report.bakery);
   assert.ok(report.freshRetail.test.start > report.freshRetail.train.end);
   assert.ok(report.bakery.test.start > report.bakery.train.end);
@@ -179,13 +182,107 @@ test('Открытые витрины используют общий резул
   assert.equal(chocolateAt17.actual, 3);
   assert.ok(bakery.intradayMetrics.recommended.wape < bakery.intradayMetrics.baseline.wape);
   assert.ok(bakery.eveningMetrics.recommended.wape < bakery.eveningMetrics.baseline.wape);
-  const archive = catalog.archive.days.at(-1);
-  assert.equal(sample.date, archive.date);
-  assert.ok(archive.products.length);
-  for (const { sku, name, ...actual } of archive.products) {
-    assert.deepEqual(actual, sample.products.find(product => product.sku === sku && product.name === name).market);
+  assert.ok(product.market.sales > 0);
+  assert.equal((await guest('/api/business/stock', {method:'POST', body:{item:'almond',quantity:0}})).status,200);
+  assert.ok(!(await guest('/api/catalog')).data.offers.some(item => item.id === 'almond'));
+  assert.deepEqual((await guest('/api/demo/business')).data, bakery);
+});
+
+test('Витрина по умолчанию показывает предложения и позволяет забронировать самовывоз', async t => {
+  const { client } = await fixture(t, { catalogPath:undefined });
+  const buyer = client();
+  const catalog = async () => (await buyer('/api/catalog')).data;
+  const { demo, shops, offers, profile, archive } = await catalog();
+  assert.equal(demo,true);
+  assert.equal(archive,undefined);
+  assert.ok(profile && offers.length > 0);
+  for (const offer of offers) {
+    assert.ok(shops.some(shop => shop.id === offer.shop && shop.address));
+    assert.ok(offer.available > 0 && offer.price < offer.original && offer.discount > 0);
+    for (const field of ['receipts','sales','onHand','reserved','floor','writeOff','ladder']) {
+      assert.ok(!Object.hasOwn(offer, field));
+    }
   }
-  assert.equal((await guest('/api/orders', {method:'POST',body:{}})).status,404);
+  const offer = offers.find(row => row.available >= 2 && row.allergens.includes('nuts'));
+  const available = async () => (await catalog()).offers.find(row => row.id === offer.id)?.available;
+  const body = { item:offer.id, quantity:2, expected:offer.price, requestId:'demo-order', payment:'pickup' };
+  const order = await buyer('/api/orders', {method:'POST',body});
+  assert.equal(order.status,201);
+  assert.equal(order.data.state,'reserved');
+  assert.equal(order.data.price * order.data.quantity, offer.price * 2);
+  assert.equal(await available(),offer.available - 2);
+  assert.deepEqual((await buyer('/api/orders')).data,[order.data]);
+  assert.deepEqual((await client()('/api/orders')).data,[]);
+  assert.equal((await buyer('/api/orders/cancel',{method:'POST',body:{id:order.data.id}})).status,200);
+  assert.equal(await available(),offer.available);
+  assert.equal((await buyer('/api/profile',{method:'PUT',body:{allergens:['nuts'],categories:[]}})).status,200);
+  assert.equal(await available(),undefined);
+});
+
+test('Прогноз для новинок учитывает вид товара и время до закрытия', async t => {
+  const { client } = await fixture(t, { catalogPath:undefined });
+  const guest = client();
+  const { data: plan } = await guest('/api/plan');
+  const { data: catalog } = await guest('/api/catalog');
+  assert.ok(demand.info.train.end < (await guest('/api/insights')).data.bakery.test.start);
+  assert.deepEqual((await guest('/api/insights')).data.newProducts,demand.info);
+  const newItem = { name:'Фисташковый круассан', category:'bakery' };
+  for (let weekday = 0; weekday < 7; weekday++) {
+    const profile = { ...plan.profiles, weekday };
+    assert.equal(similarDemand(newItem, profile, 0).demand,0);
+    assert.ok(similarDemand(newItem, profile, 10).demand > similarDemand(newItem, profile, 1).demand);
+    assert.notEqual(similarDemand(newItem, profile, 14).demand,similarDemand({ name:'Бриошь',category:'bakery' },profile,14).demand);
+  }
+  for (const offer of catalog.offers) {
+    const row = plan.offers.find(item => item.id === offer.id);
+    assert.equal(row.source,'similar');
+    assert.equal(offer.price,row.price);
+    assert.equal(offer.available,row.stock - row.demand);
+    assert.ok(!('demand' in offer) && !('sales' in offer));
+  }
+  const map = new URL(mapWidget(undefined,catalog.shops));
+  assert.equal(map.hostname,'yandex.ru');
+  assert.equal(map.searchParams.get('pt').split('~').length,catalog.shops.length);
+  for (const shop of catalog.shops) {
+    assert.ok(catalog.offers.some(item => item.shop === shop.id));
+    assert.ok(map.searchParams.get('pt').includes(`${shop.lon},${shop.lat},`));
+  }
+});
+
+test('Деревья в JavaScript воспроизводят прогнозы Python для обеих моделей', () => {
+  assert.equal(demand.checks.length, 24);
+  for (const [features, cat, light] of demand.checks) {
+    const values = scoreTrees(demand, features);
+    assert.ok(Math.abs(values[0]-cat)<1e-8);
+    assert.ok(Math.abs(values[1]-light)<1e-8);
+  }
+});
+
+test('Собственная история продаж заменяет прогноз по аналогам только у нужного товара', async t => {
+  const { client } = await fixture(t, { demo:false, token, publicUrl, webhookSecret, adminKey });
+  const guest = client();
+  const admin = client({Authorization:`Bearer ${adminKey}`});
+  const pos = client({Authorization:`Bearer ${posKey}`});
+  assert.equal((await guest('/api/plan')).status,401);
+  const sample = { item:'almond', id:'local-history', weekday:0, rain:false, event:false, hours:2, sold:4 };
+  const body = { id:'item-sales', shop:'crumb', observedAt:new Date(at).toISOString(), samples:[sample] };
+  assert.equal((await pos('/api/pos/events',{method:'POST',body})).status,200);
+  const { offers } = (await admin('/api/plan')).data;
+  const row = offers.find(item => item.id === 'almond');
+  assert.equal(row.source,'pos-rate');
+  assert.equal(row.demand,7);
+  assert.ok(offers.filter(item => item.id !== 'almond').every(item => item.source === 'similar'));
+  assert.equal((await guest('/api/catalog')).data.offers.find(item => item.id === 'almond').available,1);
+});
+
+test('Без каталога пилот не публикует демонстрационные товары', async t => {
+  const { client } = await fixture(t, { demo:false, catalogPath:undefined, token, publicUrl, webhookSecret, adminKey });
+  const guest = client();
+  const { data } = await guest('/api/catalog');
+  assert.equal(data.demo,false);
+  assert.deepEqual(data.offers,[]);
+  assert.deepEqual(data.shops,[]);
+  assert.equal((await guest('/api/orders')).status,401);
 });
 
 test('Истечение брони освобождает остаток, аллергены фильтруют каталог', async t => {

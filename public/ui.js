@@ -19,7 +19,14 @@ function yandexMap(path, { lat, lon }, zoom) {
 }
 
 export const mapLink = shop => yandexMap('/maps/', shop, 17);
-export const mapWidget = shop => yandexMap('/map-widget/v1/', shop, 16);
+export function mapWidget(shop, shops = [shop]) {
+  const lat = shops.map(row => row.lat), lon = shops.map(row => row.lon);
+  const mid = values => (Math.min(...values) + Math.max(...values)) / 2;
+  const center = shop || { lat:mid(lat), lon:mid(lon) };
+  const url = new URL(yandexMap('/map-widget/v1/', center, shop || shops.length === 1 ? 15 : 11));
+  url.searchParams.set('pt', shops.map(row => `${row.lon},${row.lat},${row.id === shop?.id ? 'pm2rdm' : 'pm2gnm'}`).join('~'));
+  return url.href;
+}
 
 export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
