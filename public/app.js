@@ -32,15 +32,15 @@ function visibleOffers() {
 }
 
 const photoTiles = [
-  ['cinnamon-roll', 'strelka-roll', 'oven-cinnamon-swirl', 'volga-cinnamon'],
-  ['pain-au-chocolat', 'sormovo-croissant'],
+  ['cinnamon-roll', 'strelka-roll'],
+  ['pain-au-chocolat'],
   ['brioche', 'sormovo-brioche'],
   ['pesto-panini', 'strelka-panini'],
-  ['mushroom-quiche', 'sormovo-quiche', 'grain-cheese-pie', 'strelka-quiche-salmon'],
-  ['turkey-ciabatta', 'volga-ciabatta', 'sormovo-sandwich'],
+  ['mushroom-quiche', 'sormovo-quiche'],
+  ['turkey-ciabatta', 'volga-ciabatta'],
   ['raspberry-tart', 'volga-tart'],
-  ['walnut-brownie', 'volga-brownie'],
-  ['carrot-cake', 'sormovo-cake'],
+  ['walnut-brownie'],
+  ['carrot-cake'],
 ];
 
 // Dedicated JPEG photos served from public/assets/bakery/.
@@ -52,12 +52,22 @@ const ownPhotos = {
   'grain-baguette-sandwich': 'grain-baguette-sandwich',
   'grain-seed-bun': 'grain-seed-bun',
   'grain-lemon-tart': 'grain-lemon-tart',
+  'grain-cheese-pie': 'grain-cheese-pie',
   'oven-croissant': 'oven-croissant',
+  'oven-cinnamon-swirl': 'oven-cinnamon-swirl',
+  'oven-chicken-pie': 'oven-chicken-pie',
   'oven-eclair': 'oven-eclair',
   'strelka-cheesecake': 'strelka-cheesecake',
+  'strelka-quiche-salmon': 'strelka-quiche-salmon',
   'strelka-bun': 'strelka-bun',
   'sormovo-bread': 'sormovo-bread',
+  'sormovo-sandwich': 'sormovo-sandwich',
+  'sormovo-cake': 'sormovo-cake',
+  'sormovo-croissant': 'sormovo-croissant',
   'volga-croissant': 'volga-croissant',
+  'volga-brownie': 'volga-brownie',
+  'volga-focaccia': 'volga-focaccia',
+  'volga-cinnamon': 'volga-cinnamon',
 };
 
 const badge = offer => offer.discount ? `<span class="discount">−${offer.discount}%</span>` : '';
