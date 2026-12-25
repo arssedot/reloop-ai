@@ -68,6 +68,46 @@ export function createApp(config) {
       const { shops, offers, time, profiles } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
       return json(response, { shops, offers, time, profiles, policy:config.pricingPolicy, demo:config.demo });
     }
+    if (method === 'POST' && pathname === '/api/plan') {
+      requireValue((config.demo && !config.adminKey) ||
+        secretMatches(request.headers.authorization, config.adminKey && `Bearer ${config.adminKey}`), 'Введите ключ кабинета', 401);
+      const payload = await body(request);
+      if (payload.action === 'delete') {
+        const id = payload.id;
+        requireValue(typeof id === 'string' && /^custom-[a-f0-9]{8}$/.test(id), 'Удалять можно только добавленные вручную товары');
+        transaction(db, () => {
+          const exists = db.prepare('SELECT 1 FROM item WHERE id=?').get(id);
+          requireValue(exists, 'Товар не найден', 404);
+          db.prepare('DELETE FROM booking WHERE item=?').run(id);
+          db.prepare('DELETE FROM history WHERE item=?').run(id);
+          db.prepare('DELETE FROM write_off_history WHERE item=?').run(id);
+          db.prepare('DELETE FROM notice WHERE item=?').run(id);
+          db.prepare('DELETE FROM item WHERE id=?').run(id);
+        });
+        const { shops, offers, time, profiles } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
+        return json(response, { ok: true, shops, offers, time, profiles, policy: config.pricingPolicy, demo: config.demo });
+      }
+      requireValue(payload.action === undefined || payload.action === 'add', 'Неизвестное действие');
+      const { shop, name, category, price, stock, grams = 140, description, allergens = [] } = payload;
+      requireValue(idValid(shop) && db.prepare('SELECT 1 FROM shop WHERE id=?').get(shop), 'Выберите кофейню');
+      const cleanName = typeof name === 'string' ? name.trim() : '';
+      requireValue(cleanName.length > 0 && cleanName.length <= 120, 'Укажите название товара');
+      requireValue(CATEGORIES.includes(category), 'Выберите категорию');
+      requireValue(integer(price, 1, 100000) && integer(stock, 0, 10000) && integer(grams, 1, 15000), 'Проверьте цену, остаток и вес');
+      requireValue(flags(allergens, ALLERGENS), 'Проверьте список аллергенов');
+      const customCount = db.prepare("SELECT COUNT(*) AS n FROM item WHERE id LIKE 'custom-%'").get().n;
+      requireValue(customCount < 30, 'Достигнут лимит добавленных позиций (30). Удалите ненужные тестовые товары.', 409);
+      const cleanDesc = typeof description === 'string' && description.trim()
+        ? description.trim().slice(0, 600)
+        : category === 'savory' ? 'Сытная позиция собственного приготовления.'
+          : category === 'dessert' ? 'Свежий десерт кофейни.' : 'Свежая выпечка кофейни.';
+      const id = `custom-${randomBytes(4).toString('hex')}`;
+      const floor = Math.ceil(price / 2);
+      db.prepare('INSERT INTO item(id,shop,name,category,description,allergens,price,floor,grams,stock,observed,write_off_rate) VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)')
+        .run(id, shop, cleanName, category, cleanDesc, JSON.stringify([...new Set(allergens)]), price, floor, grams, stock, now);
+      const { shops, offers, time, profiles } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
+      return json(response, { id, shops, offers, time, profiles, policy: config.pricingPolicy, demo: config.demo }, 201);
+    }
     if (method === 'POST' && pathname === '/api/pos/events') {
       requireValue(secretMatches(request.headers.authorization, config.posKey && `Bearer ${config.posKey}`), 'Требуется ключ POS', 401);
       return json(response, posUpdate(db, await body(request), now));

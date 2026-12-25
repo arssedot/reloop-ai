@@ -33,6 +33,9 @@ const dailyModel = () => primaryForecast(report.bakery);
 const option = (id, name, current) => `<option value="${h(id)}"${id === current ? ' selected' : ''}>${h(name)}</option>`;
 
 const sourceLabel = source => source === 'similar' ? 'Модель ML по аналогам' : source === 'category-rate' ? 'По категории кофейни' : 'По продажам кофейни';
+const isCustom = id => String(id || '').startsWith('custom-');
+const newBadge = id => isCustom(id) ? ' <span class="tag">Новый</span>' : '';
+let lastAdded = null;
 
 function marketView() {
   const isAll = selected === 'all';
@@ -61,7 +64,7 @@ function marketView() {
   const subtitle = isAll
     ? `Все кофейни (${plan.shops.length} точек, ${rows.length} товаров) · ${shopTime(chosenHour)} МСК · Скидки рассчитываются моделью индивидуально`
     : `${h(currentShop.name)} · ${h(currentShop.address)} · До ${shopTime(currentShop.closing)} · ${shopTime(chosenHour)} МСК`;
-  const actions = `<div class="analysis-links">${isAll ? '' : `<a class="secondary" href="${shopURL()}">Витрина кофейни ↗</a>`}<a class="primary" href="/market">Витрина гостей ↗</a></div>`;
+  const actions = `<div class="analysis-links"><a class="secondary" href="#pricing">+ Добавить товар</a>${isAll ? '' : `<a class="secondary" href="${shopURL()}">Витрина кофейни ↗</a>`}<a class="primary" href="/market">Витрина гостей ↗</a></div>`;
   const hourChoices = [['now', `Сейчас (${shopTime(plan.time.hour)})`], [9, '09:00'], [14.5, '14:30'], [15, '15:00'], [16.5, '16:30'], [18.5, '18:30'], [20, '20:00'], [20.5, '20:30']];
   const waitingNote = chosenHour < MIN_DISCOUNT_HOUR
     ? `<p class="note">Скидки начинаются с ${shopTime(MIN_DISCOUNT_HOUR)} МСК. Сейчас (${shopTime(chosenHour)}) все ${rows.length} позиций продаются по обычной цене.</p>`
@@ -86,14 +89,14 @@ function marketView() {
     ${waitingNote}
     <div class="scroll"><table class="compact"><thead><tr><th>Позиция</th><th>Остаток</th><th>Спрос</th><th>Излишек</th><th>Обычная цена</th><th>Цена сейчас</th><th>Скидка</th><th></th></tr></thead>
     <tbody>${rows.map(row => `<tr>
-      <th scope="row"><span class="product">${itemThumb(row)}<span><strong>${h(row.name)}</strong><small>${isAll ? `${h(row.shopName)} · ` : ''}${sourceLabel(row.source)}</small></span></span></th>
+      <th scope="row"><span class="product">${itemThumb(row)}<span><strong>${h(row.name)}</strong>${newBadge(row.id)}<small>${isAll ? `${h(row.shopName)} · ` : ''}${sourceLabel(row.source)}</small></span></span></th>
       <td data-label="Остаток">${row.stock} шт.</td>
       <td data-label="Спрос">${row.demand} шт.</td>
       <td data-label="Излишек">${row.surplus} шт.</td>
       <td data-label="Обычная цена">${rub(row.original)}</td>
       <td data-label="Цена сейчас"><strong>${rub(row.price)}</strong></td>
       <td data-label="Скидка">${row.discount ? `<span class="delta decrease">−${row.discount}%</span>${row.writeOff?.extraDiscount ? `<small>+${row.writeOff.extraDiscount} п.п. риск</small>` : ''}` : '—'}</td>
-      <td><button class="text calculate" data-item="${h(row.id)}" data-shop="${h(row.shop)}">Рассчитать →</button></td>
+      <td><div class="analysis-links" style="justify-content:flex-end;gap:10px"><button class="text calculate" data-item="${h(row.id)}" data-shop="${h(row.shop)}">Рассчитать →</button>${isCustom(row.id) ? `<button class="text" style="color:#9e3c28" data-delete-item="${h(row.id)}">Удалить</button>` : ''}</div></td>
     </tr>`).join('')}</tbody></table></div>
     ${combo && comboCount > 0 ? `<div class="card-head"><strong>Вечерний набор «${h(combo[0].name)} + ${h(combo[1].name)}» · до ${comboCount} шт. по ${rub(combo[0].price + combo[1].price)}</strong>
       ${isApproved ? '<span class="tag">Цены утверждены</span>' : '<button type="button" class="primary" id="approve-market-prices">Утвердить цены</button>'}</div>`
@@ -112,7 +115,7 @@ function overview() {
   const title = 'Товары кофеен';
   const subtitle = `${h(shop().address)} · До ${shopTime(shop().closing)} · ${plan.demo ? 'Демо, ' : ''}${shopTime(plan.time.hour)} МСК`;
   const quick = `<div class="analysis-links"><button class="secondary" id="refresh">Обновить</button>
-    <a class="secondary" href="#stock">По часам</a><a class="primary" href="${shopURL()}">Витрина кофейни ↗</a></div>`;
+    <a class="secondary" href="#stock">По часам</a><a class="secondary" href="#pricing">+ Добавить товар</a><a class="primary" href="${shopURL()}">Витрина кофейни ↗</a></div>`;
   if (!rows.length) return heading(title, subtitle, quick) + '<p>У этой точки пока нет товаров.</p>';
   const total = Math.max(1, ...rows.map(row => Math.max(row.stock, row.demand)));
   return heading(title, subtitle, quick) +
@@ -136,10 +139,10 @@ function overview() {
     </div>
     <section class="card"><div class="card-head"><h2>Ассортимент кофейни</h2></div>
     <div class="scroll"><table class="compact"><thead><tr><th>Товар</th><th>Свободно</th><th>Спрос</th><th>Излишек</th><th>Цена</th><th>Действие</th></tr></thead>
-    <tbody>${rows.map(row => `<tr><th scope="row">${h(row.name)}<small>${row.source === 'similar' ? 'По похожим товарам из архива' : row.source === 'category-rate' ? 'По продажам похожих товаров кофейни' : 'По продажам кофейни'}</small></th>
+    <tbody>${rows.map(row => `<tr><th scope="row"><span class="product">${itemThumb(row)}<span><strong>${h(row.name)}</strong>${newBadge(row.id)}<small>${sourceLabel(row.source)}</small></span></span></th>
     <td data-label="Свободно">${row.stock} шт.</td><td data-label="Спрос">${row.demand} шт.</td><td data-label="Излишек">${row.surplus} шт.</td>
     <td data-label="Цена">${row.discount ? `<del>${rub(row.original)}</del> ` : ''}<strong>${rub(row.price)}</strong></td>
-    <td><button class="text calculate" data-item="${h(row.id)}">Рассчитать →</button></td></tr>`).join('')}</tbody></table></div></section>`;
+    <td><div class="analysis-links" style="justify-content:flex-end;gap:10px"><button class="text calculate" data-item="${h(row.id)}">Рассчитать →</button>${isCustom(row.id) ? `<button class="text" style="color:#9e3c28" data-delete-item="${h(row.id)}">Удалить</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div></section>`;
 }
 
 function salesChart() {
@@ -191,10 +194,10 @@ function forecast() {
 }
 
 const newItemPresets = [
-  { name: 'Круассан с фисташкой', category: 'bakery', price: 320, stock: 9 },
-  { name: 'Сэндвич с тунцом', category: 'savory', price: 390, stock: 7 },
-  { name: 'Матча-эклер', category: 'dessert', price: 260, stock: 10 },
-  { name: 'Яблочный тарт', category: 'dessert', price: 290, stock: 8 },
+  { name: 'Матча-эклер', category: 'dessert', price: 270, stock: 10, grams: 105 },
+  { name: 'Сэндвич с тунцом', category: 'savory', price: 390, stock: 7, grams: 215 },
+  { name: 'Ягодный тарт', category: 'dessert', price: 310, stock: 8, grams: 145 },
+  { name: 'Круассан с малиной', category: 'bakery', price: 295, stock: 9, grams: 120 },
 ];
 
 function calculator() {
@@ -202,19 +205,25 @@ function calculator() {
   const current = rows.find(row => row.id === product);
   if (!current) product = '';
   const hour = Math.min(shop().closing, Math.floor(plan.time.hour * 2) / 2);
-  return heading('Расчёт скидки', 'Модель рассчитывает прогноз спроса, излишек и индивидуальную скидку для любого товара — в том числе нового, которого не было в архиве.') +
+  return heading('Расчёт скидки и добавление товара', 'Проверьте прогноз спроса и скидку для любого товара. Новый товар можно сразу добавить в ассортимент выбранной кофейни — он появится в каталоге, продажах и на витрине.') +
     `<div class="calc-layout"><form class="card calc-form" id="calculator">
-      <h2>Параметры товара</h2>
+      <h2>Параметры товара · ${h(shop().name)}</h2>
       <label class="wide">Товар<select id="product" name="product">
-        ${option('','Новый товар (без истории продаж)',product)}${rows.map(row => option(row.id,row.name,product)).join('')}</select></label>
-      ${current ? '' : `<div class="wide" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><small style="width:100%">Примеры новых товаров:</small>${newItemPresets.map((preset, i) => `<button type="button" class="secondary" style="min-height:30px;padding:4px 10px;font-size:12px" data-preset="${i}">${h(preset.name)}</button>`).join('')}</div>
-        <label class="wide">Название<input name="name" required maxlength="120" value="${h(newItemPresets[0].name)}" placeholder="Например, круассан с фисташкой"></label>
-        <label class="wide">Категория<select name="category">${Object.entries(categories).map(([id,title]) => option(id,title,'bakery')).join('')}</select></label>`}
+        ${option('','+ Новый товар (добавить в кофейню)',product)}${rows.map(row => option(row.id,row.name + (isCustom(row.id) ? ' · Новый' : ''),product)).join('')}</select></label>
+      ${current ? '' : `<div class="wide" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><small style="width:100%">Быстрые примеры новых товаров:</small>${newItemPresets.map((preset, i) => `<button type="button" class="secondary" style="min-height:30px;padding:4px 10px;font-size:12px" data-preset="${i}">${h(preset.name)}</button>`).join('')}</div>
+        <label class="wide">Название<input name="name" required maxlength="120" value="${h(newItemPresets[0].name)}" placeholder="Например, матча-эклер"></label>
+        <label class="wide">Категория<select name="category">${Object.entries(categories).map(([id,title]) => option(id,title,newItemPresets[0].category)).join('')}</select></label>`}
       <label>Обычная цена, ₽<input type="number" name="price" value="${current?.original ?? newItemPresets[0].price}" min="1" max="100000" required></label>
       <label>Свободно, шт.<input type="number" name="stock" value="${current?.stock ?? newItemPresets[0].stock}" min="0" max="10000" required></label>
-      <label class="wide">Время расчёта, МСК<select name="hour">${Array.from({length:2*(shop().closing-6)+1},(_,i) => 6+i/2)
+      ${current ? '' : `<label>Вес, г<input type="number" name="grams" value="${newItemPresets[0].grams}" min="1" max="15000" required></label>
+        <label>Время расчёта, МСК<select name="hour">${Array.from({length:2*(shop().closing-6)+1},(_,i) => 6+i/2)
+          .map(t => option(t,shopTime(t),Math.max(6,hour))).join('')}</select></label>
+        <label class="wide">Описание для витрины (необязательно)<input name="description" maxlength="300" placeholder="Краткий состав или описание блюда"></label>
+        <button class="primary wide" type="button" id="add-new-item">+ Добавить в «${h(shop().name)}»</button>`}
+      ${current ? `<label class="wide">Время расчёта, МСК<select name="hour">${Array.from({length:2*(shop().closing-6)+1},(_,i) => 6+i/2)
         .map(t => option(t,shopTime(t),Math.max(6,hour))).join('')}</select></label>
-      <button class="primary wide" type="submit">Рассчитать</button>
+        <button class="primary wide" type="submit">Пересчитать</button>
+        ${isCustom(current.id) ? `<button class="secondary wide" type="button" style="color:#9e3c28" data-delete-item="${h(current.id)}">Удалить товар из кофейни</button>` : ''}` : ''}
     </form><section class="card estimate" id="estimate" aria-live="polite"></section></div>`;
 }
 
@@ -254,6 +263,7 @@ function simulate() {
       <small>${step.discount ? `Скидка −${step.discount}%` : 'Без скидки'}</small>
     </div>`).join('')}</div>
     <small>${local ? 'Расчёт по собственной истории продаж этой позиции в кофейне.' : 'Прогноз ансамбля CatBoost + LightGBM с учётом семейства товара, дня недели, времени до закрытия и ценовой эластичности.'}</small>
+    ${current && lastAdded === current.id ? `<div class="analysis-links" style="margin-top:12px"><a class="secondary" href="#catalog">В «Товары кофеен» →</a><a class="secondary" href="#market">В «Продажи» →</a><a class="primary" href="${shopURL()}">На витрине ↗</a></div>` : ''}
     <a class="text" href="#training">Как проверяли прогноз →</a>`;
 }
 
@@ -381,9 +391,9 @@ main.addEventListener('submit', event => {
     document.querySelector('#estimate').scrollIntoView({ block:'nearest' });
   }
 });
-main.addEventListener('click', event => {
-  if (event.target.closest('#refresh')) render(true);
-  if (event.target.closest('a[href="#pricing"]')) product = '';
+main.addEventListener('click', async event => {
+  if (event.target.closest('#refresh')) return render(true);
+  if (event.target.closest('a[href="#pricing"]')) { product = ''; lastAdded = null; }
   const presetBtn = event.target.closest('[data-preset]');
   if (presetBtn) {
     const preset = newItemPresets[Number(presetBtn.dataset.preset)];
@@ -393,7 +403,63 @@ main.addEventListener('click', event => {
       form.elements.category.value = preset.category;
       form.elements.price.value = preset.price;
       form.elements.stock.value = preset.stock;
+      if (form.elements.grams) form.elements.grams.value = preset.grams;
       simulate();
+    }
+    return;
+  }
+  const addBtn = event.target.closest('#add-new-item');
+  if (addBtn) {
+    const form = document.querySelector('#calculator');
+    if (!form?.reportValidity()) return;
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    if (!name) return feedback('Укажите название товара', true);
+    addBtn.disabled = true;
+    try {
+      const created = await api('/api/plan', {
+        method: 'POST',
+        headers: key ? { Authorization: 'Bearer ' + key } : {},
+        body: {
+          action: 'add',
+          shop: selected,
+          name,
+          category: data.get('category'),
+          price: Number(data.get('price')),
+          stock: Number(data.get('stock')),
+          grams: Number(data.get('grams')) || 140,
+          description: String(data.get('description') || '').trim(),
+        },
+      });
+      plan = created;
+      product = created.id;
+      lastAdded = created.id;
+      render();
+      feedback(`«${name}» добавлен в «${shop().name}»`);
+    } catch (error) {
+      feedback(error.message, true);
+      addBtn.disabled = false;
+    }
+    return;
+  }
+  const delBtn = event.target.closest('[data-delete-item]');
+  if (delBtn) {
+    const id = delBtn.dataset.deleteItem;
+    delBtn.disabled = true;
+    try {
+      const updated = await api('/api/plan', {
+        method: 'POST',
+        headers: key ? { Authorization: 'Bearer ' + key } : {},
+        body: { action: 'delete', id },
+      });
+      plan = updated;
+      if (product === id) product = '';
+      if (lastAdded === id) lastAdded = null;
+      render();
+      feedback('Товар удалён из кофейни');
+    } catch (error) {
+      feedback(error.message, true);
+      delBtn.disabled = false;
     }
     return;
   }

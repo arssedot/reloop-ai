@@ -1,4 +1,4 @@
-import { allergens, api, bakeryPhotoUrl, categories, feedback, h, mapLink, mapWidget, number, orderStates, ownPhotos, photoTiles, rub, shopTime, time } from './ui.js';
+import { allergens, api, bakeryPhotoUrl, categories, feedback, h, mapLink, mapWidget, number, orderStates, photoTiles, resolvedPhotoName, rub, shopTime, time } from './ui.js';
 
 const telegram = window.Telegram?.WebApp;
 telegram?.ready();
@@ -35,8 +35,9 @@ const badge = offer => offer.discount ? `<span class="discount">−${offer.disco
 const priceLine = offer => offer.discount ? `<strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del>` : `<strong>${rub(offer.price)}</strong>`;
 
 function foodPhoto(offer) {
-  if (Object.hasOwn(ownPhotos, offer.id)) {
-    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('${h(bakeryPhotoUrl(ownPhotos[offer.id]))}');background-size:cover;background-position:center">${badge(offer)}</div>`;
+  const photo = resolvedPhotoName(offer);
+  if (photo) {
+    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('${h(bakeryPhotoUrl(photo))}');background-size:cover;background-position:center">${badge(offer)}</div>`;
   }
   const tile = photoTiles.findIndex(ids => ids.includes(offer.id));
   const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';

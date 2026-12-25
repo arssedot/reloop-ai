@@ -434,3 +434,27 @@ test('Товар без истории берёт скорость продаж 
   assert.equal(offers.find(row => row.id === 'cinnamon-roll').source, 'category-rate');
   assert.equal(offers.find(row => row.id === 'turkey-ciabatta').source, 'similar');
 });
+
+test('Добавление и удаление нового товара через /api/plan сразу обновляет план и витрину', async t => {
+  const { client } = await fixture(t);
+  const guest = client();
+  const created = await guest('/api/plan', {
+    method: 'POST',
+    body: { action: 'add', shop: 'crumb', name: 'Матча-эклер', category: 'dessert', price: 280, stock: 9, grams: 110 },
+  });
+  assert.equal(created.status, 201);
+  assert.match(created.data.id, /^custom-[a-f0-9]{8}$/);
+  const row = created.data.offers.find(o => o.id === created.data.id);
+  assert.ok(row && row.shop === 'crumb' && row.source === 'similar' && row.discount > 0 && row.price < 280);
+  const morningOffer = (await guest('/api/catalog?demo_hour=10')).data.offers.find(o => o.id === created.data.id);
+  assert.ok(morningOffer && morningOffer.discount === 0 && morningOffer.price === 280);
+  const eveningOffer = (await guest('/api/catalog?demo_hour=18.5')).data.offers.find(o => o.id === created.data.id);
+  assert.ok(eveningOffer && eveningOffer.discount === row.discount && eveningOffer.available > 0);
+  assert.equal((await guest('/api/plan', { method: 'POST', body: { action: 'delete', id: 'almond' } })).status, 400);
+  const removed = await guest('/api/plan', { method: 'POST', body: { action: 'delete', id: created.data.id } });
+  assert.equal(removed.status, 200);
+  assert.ok(!removed.data.offers.some(o => o.id === created.data.id));
+  assert.ok(!(await guest('/api/catalog')).data.offers.some(o => o.id === created.data.id));
+  const pilot = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
+  assert.equal((await pilot.client()('/api/plan', { method: 'POST', body: { action:'add', shop:'crumb', name:'Тест', category:'bakery', price:200, stock:5 } })).status, 401);
+});

@@ -42,9 +42,44 @@ export const ownPhotos = {
 
 export const bakeryPhotoUrl = name => new URL(`./bakery/${name}.jpg`, import.meta.url).pathname;
 
+// For manually added custom items, pick the closest matching bakery photo by name and category.
+export function customPhotoName({ name = '', category = 'bakery' }) {
+  const title = String(name);
+  if (/эклер|eclair/i.test(title)) return 'oven-eclair';
+  if (/круассан|круасан|croissant/i.test(title)) {
+    if (/фисташк|pistach/i.test(title)) return 'crumb-pistachio-croissant';
+    if (/ветчин|сыр|ham|cheese/i.test(title)) return 'crumb-ham-cheese-croissant';
+    if (/шоколад|chocolat/i.test(title)) return 'sormovo-croissant';
+    return 'oven-croissant';
+  }
+  if (/сэндвич|сендвич|панини|чиабатт|sandwich|panini/i.test(title)) {
+    return /лосос|рыб|тунц|salmon|tuna/i.test(title) ? 'grain-baguette-sandwich' : 'sormovo-sandwich';
+  }
+  if (/киш|quiche/i.test(title)) return 'strelka-quiche-salmon';
+  if (/фокачч|focaccia/i.test(title)) return 'volga-focaccia';
+  if (/тарт|тарталет|корзинк|tart/i.test(title)) return 'grain-lemon-tart';
+  if (/пирог|pie/i.test(title)) return category === 'savory' ? 'oven-chicken-pie' : 'crumb-apple-pie';
+  if (/чизкейк|cheesecake/i.test(title)) return 'strelka-cheesecake';
+  if (/брауни|brownie/i.test(title)) return 'volga-brownie';
+  if (/печень|cookie/i.test(title)) return 'crumb-chocolate-cookie';
+  if (/торт|медовик|cake|тирамису|наполеон/i.test(title)) return 'sormovo-cake';
+  if (/кориц|улитк|cinnamon|синабон/i.test(title)) return /орех|пекан|walnut|pecan/i.test(title) ? 'oven-cinnamon-swirl' : 'volga-cinnamon';
+  if (/хлеб|багет|bread|baguette/i.test(title)) return 'sormovo-bread';
+  if (/слойк|даниш|danish|ягод/i.test(title)) return category === 'savory' ? 'grain-cheese-pie' : 'strelka-bun';
+  if (/булочк|бриош|bun|brioche/i.test(title)) return 'grain-seed-bun';
+  return null;
+}
+
+export function resolvedPhotoName(item) {
+  if (Object.hasOwn(ownPhotos, item.id)) return ownPhotos[item.id];
+  if (String(item.id || '').startsWith('custom-')) return customPhotoName(item);
+  return null;
+}
+
 export function itemThumb(item) {
-  if (Object.hasOwn(ownPhotos, item.id)) {
-    return `<i aria-hidden="true" class="thumb" style="background-image:url('${h(bakeryPhotoUrl(ownPhotos[item.id]))}');background-size:cover;background-position:center"></i>`;
+  const photo = resolvedPhotoName(item);
+  if (photo) {
+    return `<i aria-hidden="true" class="thumb" style="background-image:url('${h(bakeryPhotoUrl(photo))}');background-size:cover;background-position:center"></i>`;
   }
   const tile = photoTiles.findIndex(ids => ids.includes(item.id));
   if (tile >= 0) {
