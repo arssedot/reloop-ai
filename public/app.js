@@ -37,7 +37,13 @@ const photoTiles = [
   ['raspberry-tart', 'volga-tart'], ['walnut-brownie'], ['carrot-cake'],
 ];
 
+// Items with their own photo in public/assets/bakery/<id>.jpg; the rest use the shared category atlas.
+const ownPhotos = new Set(['crumb-pistachio-croissant', 'grain-baguette-sandwich', 'strelka-cheesecake', 'strelka-bun', 'sormovo-bread', 'volga-croissant']);
+
 function foodPhoto(offer) {
+  if (ownPhotos.has(offer.id)) {
+    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('/bakery/${h(offer.id)}.jpg');background-size:cover;background-position:center"><span class="discount">−${offer.discount}%</span></div>`;
+  }
   const tile = photoTiles.findIndex(ids => ids.includes(offer.id));
   const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';
   return `<div class="food-photo ${h(offer.category)}${tile >= 0 ? ' photo-atlas' : ''}"${placement}><span class="discount">−${offer.discount}%</span></div>`;

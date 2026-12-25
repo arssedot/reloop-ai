@@ -10,7 +10,8 @@ import { botRequest, secretMatches, verifyInitData, webAppButton } from './teleg
 // Demo only: the client may simulate the shop clock to show how discounts appear during the day.
 export function simulatedHour(request, config) {
   if (!config.demo) return undefined;
-  const raw = request.headers['x-demo-hour'];
+  // A query parameter survives the public gateways, which forward only a fixed set of headers.
+  const raw = new URL(request.url, 'http://localhost').searchParams.get('demo_hour') ?? request.headers['x-demo-hour'];
   if (raw === 'real') return 'real';
   const hour = Number(raw);
   return raw && Number.isFinite(hour) && hour >= 6 && hour <= 22 && Number.isInteger(hour * 2) ? hour : undefined;
@@ -53,7 +54,6 @@ export function createApp(config) {
       response.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
       return response.end(method === 'HEAD' ? undefined : data);
     }
-    if (method === 'GET' && pathname === '/api/demo-clock') return json(response, { demo: config.demo });
     if (method === 'GET' && pathname === '/healthz') {
       db.prepare('SELECT 1 FROM shop LIMIT 1').get();
       return json(response, { ok: true });

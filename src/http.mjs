@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { AppError, requireValue } from './store.mjs';
 
 const files = new Map([
@@ -28,8 +28,9 @@ const files = new Map([
   ['/food-extended.webp', ['assets/food-extended.webp', 'image/webp']],
   ['/brand.png', ['assets/brand.png', 'image/png']],
 ]);
-for (const name of ['tradition', 'croissant', 'chocolate', 'banette', 'baguette', 'grain', 'bread', 'sandwich']) {
-  files.set(`/bakery/${name}.jpg`, [`assets/bakery/${name}.jpg`, 'image/jpeg']);
+// Every JPEG in assets/bakery is served under /bakery/ (archive photos and product photos named after item ids).
+for (const file of readdirSync(new URL('../public/assets/bakery/', import.meta.url))) {
+  if (file.endsWith('.jpg')) files.set(`/bakery/${file}`, [`assets/bakery/${file}`, 'image/jpeg']);
 }
 
 export function json(response, data, status = 200) {

@@ -400,8 +400,7 @@ test('Демо-время: скидки появляются только с 15:
   const guest = client();
   const count = async hour => (await guest('/api/catalog', { headers: undefined })).data.offers.length;
   const at = async hour => {
-    const run = client({ 'X-Demo-Hour': String(hour) });
-    return (await run('/api/catalog')).data.offers;
+    return (await guest('/api/catalog?demo_hour=' + hour)).data.offers;
   };
   assert.equal((await at(9)).length, 0);
   assert.equal((await at(14.5)).length, 0);
@@ -410,9 +409,10 @@ test('Демо-время: скидки появляются только с 15:
   const evening = await at(20);
   assert.ok(evening.length >= afternoon.length);
   assert.equal(await count(), 42);
-  assert.equal((await client({ 'X-Demo-Hour': 'bad' })('/api/catalog')).data.offers.length, 42);
+  assert.equal((await guest('/api/catalog?demo_hour=bad')).data.offers.length, 42);
   const pilot = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
-  assert.equal((await pilot.client({ 'X-Demo-Hour': '20' })('/api/catalog')).data.demo, false);
+  const real = pilot.client();
+  assert.deepEqual((await real('/api/catalog?demo_hour=10')).data.offers, (await real('/api/catalog')).data.offers);
 });
 
 test('Товар без истории берёт скорость продаж похожих товаров кофейни', async t => {

@@ -37,7 +37,7 @@ export function demoHour() {
 }
 export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const clock = demoClockValue();
-  if (clock) headers = { 'X-Demo-Hour': clock, ...headers };
+  if (clock && path.startsWith('/api/')) path += (path.includes('?') ? '&' : '?') + 'demo_hour=' + encodeURIComponent(clock);
   const response = await fetch(path, { method, headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body) });
   const isJson = response.headers.get('content-type')?.includes('application/json');
@@ -63,7 +63,7 @@ export function feedback(message, error = false) {
 
 async function installDemoClock() {
   if (!document.body || document.querySelector('#demo-clock')) return;
-  try { if (!(await (await fetch('/api/demo-clock')).json()).demo) return; } catch { return; }
+  try { if (!(await (await fetch('/api/catalog')).json()).demo) return; } catch { return; }
   const steps = Array.from({ length: 33 }, (_, i) => 6 + i / 2);
   const current = demoClockValue();
   const style = document.createElement('style');
