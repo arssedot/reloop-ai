@@ -120,6 +120,8 @@ tfoot td,tfoot th{font-weight:650;padding-block:16px}
 tbody tr:hover{background:#f7fbf9}
 td strong{color:var(--green)}
 .pic{width:36px;height:36px;background:url('./food-extended.webp') center top/300% 300% no-repeat;border-radius:9px;display:inline-block}
+.thumb{width:36px;height:36px;border-radius:9px;display:inline-block;flex:none;background-color:#e8e2d4}
+.market-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .pic0{background:url('./food.webp') left center/300% auto}
 .pic2{background:#ffefd7;display:grid;place-items:center}
 .pic2:before{content:'🥖';font-size:23px}

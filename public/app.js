@@ -1,4 +1,4 @@
-import { allergens, api, categories, feedback, h, mapLink, mapWidget, number, orderStates, rub, shopTime, time } from './ui.js';
+import { allergens, api, bakeryPhotoUrl, categories, feedback, h, mapLink, mapWidget, number, orderStates, ownPhotos, photoTiles, rub, shopTime, time } from './ui.js';
 
 const telegram = window.Telegram?.WebApp;
 telegram?.ready();
@@ -31,48 +31,8 @@ function visibleOffers() {
   return offers;
 }
 
-const photoTiles = [
-  ['cinnamon-roll', 'strelka-roll'],
-  ['pain-au-chocolat'],
-  ['brioche', 'sormovo-brioche'],
-  ['pesto-panini', 'strelka-panini'],
-  ['mushroom-quiche', 'sormovo-quiche'],
-  ['turkey-ciabatta', 'volga-ciabatta'],
-  ['raspberry-tart', 'volga-tart'],
-  ['walnut-brownie'],
-  ['carrot-cake'],
-];
-
-// Dedicated JPEG photos served from public/assets/bakery/.
-const ownPhotos = {
-  'crumb-pistachio-croissant': 'crumb-pistachio-croissant',
-  'crumb-ham-cheese-croissant': 'crumb-ham-cheese-croissant',
-  'crumb-apple-pie': 'crumb-apple-pie',
-  'crumb-chocolate-cookie': 'crumb-chocolate-cookie',
-  'grain-baguette-sandwich': 'grain-baguette-sandwich',
-  'grain-seed-bun': 'grain-seed-bun',
-  'grain-lemon-tart': 'grain-lemon-tart',
-  'grain-cheese-pie': 'grain-cheese-pie',
-  'oven-croissant': 'oven-croissant',
-  'oven-cinnamon-swirl': 'oven-cinnamon-swirl',
-  'oven-chicken-pie': 'oven-chicken-pie',
-  'oven-eclair': 'oven-eclair',
-  'strelka-cheesecake': 'strelka-cheesecake',
-  'strelka-quiche-salmon': 'strelka-quiche-salmon',
-  'strelka-bun': 'strelka-bun',
-  'sormovo-bread': 'sormovo-bread',
-  'sormovo-sandwich': 'sormovo-sandwich',
-  'sormovo-cake': 'sormovo-cake',
-  'sormovo-croissant': 'sormovo-croissant',
-  'volga-croissant': 'volga-croissant',
-  'volga-brownie': 'volga-brownie',
-  'volga-focaccia': 'volga-focaccia',
-  'volga-cinnamon': 'volga-cinnamon',
-};
-
 const badge = offer => offer.discount ? `<span class="discount">−${offer.discount}%</span>` : '';
 const priceLine = offer => offer.discount ? `<strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del>` : `<strong>${rub(offer.price)}</strong>`;
-const bakeryPhotoUrl = name => new URL(`./bakery/${name}.jpg`, import.meta.url).pathname;
 
 function foodPhoto(offer) {
   if (Object.hasOwn(ownPhotos, offer.id)) {

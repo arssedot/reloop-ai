@@ -1,6 +1,60 @@
 export const categories = { bakery: 'Выпечка', savory: 'Сытное', dessert: 'Десерты' };
 export const allergens = { gluten: 'Глютен', milk: 'Молоко', eggs: 'Яйца', nuts: 'Орехи', fish: 'Рыба', soy: 'Соя', sesame: 'Кунжут' };
 export const orderStates = { reserved: 'Забронирован', demo_paid: 'Демо-оплата', picked_up: 'Выдан', expired: 'Истёк', cancelled: 'Отменён' };
+
+export const photoTiles = [
+  ['cinnamon-roll', 'strelka-roll'],
+  ['pain-au-chocolat'],
+  ['brioche', 'sormovo-brioche'],
+  ['pesto-panini', 'strelka-panini'],
+  ['mushroom-quiche', 'sormovo-quiche'],
+  ['turkey-ciabatta', 'volga-ciabatta'],
+  ['raspberry-tart', 'volga-tart'],
+  ['walnut-brownie'],
+  ['carrot-cake'],
+];
+
+export const ownPhotos = {
+  'crumb-pistachio-croissant': 'crumb-pistachio-croissant',
+  'crumb-ham-cheese-croissant': 'crumb-ham-cheese-croissant',
+  'crumb-apple-pie': 'crumb-apple-pie',
+  'crumb-chocolate-cookie': 'crumb-chocolate-cookie',
+  'grain-baguette-sandwich': 'grain-baguette-sandwich',
+  'grain-seed-bun': 'grain-seed-bun',
+  'grain-lemon-tart': 'grain-lemon-tart',
+  'grain-cheese-pie': 'grain-cheese-pie',
+  'oven-croissant': 'oven-croissant',
+  'oven-cinnamon-swirl': 'oven-cinnamon-swirl',
+  'oven-chicken-pie': 'oven-chicken-pie',
+  'oven-eclair': 'oven-eclair',
+  'strelka-cheesecake': 'strelka-cheesecake',
+  'strelka-quiche-salmon': 'strelka-quiche-salmon',
+  'strelka-bun': 'strelka-bun',
+  'sormovo-bread': 'sormovo-bread',
+  'sormovo-sandwich': 'sormovo-sandwich',
+  'sormovo-cake': 'sormovo-cake',
+  'sormovo-croissant': 'sormovo-croissant',
+  'volga-croissant': 'volga-croissant',
+  'volga-brownie': 'volga-brownie',
+  'volga-focaccia': 'volga-focaccia',
+  'volga-cinnamon': 'volga-cinnamon',
+};
+
+export const bakeryPhotoUrl = name => new URL(`./bakery/${name}.jpg`, import.meta.url).pathname;
+
+export function itemThumb(item) {
+  if (Object.hasOwn(ownPhotos, item.id)) {
+    return `<i aria-hidden="true" class="thumb" style="background-image:url('${h(bakeryPhotoUrl(ownPhotos[item.id]))}');background-size:cover;background-position:center"></i>`;
+  }
+  const tile = photoTiles.findIndex(ids => ids.includes(item.id));
+  if (tile >= 0) {
+    const extUrl = new URL('./food-extended.webp', import.meta.url).pathname;
+    return `<i aria-hidden="true" class="thumb" style="background-image:url('${h(extUrl)}');background-size:300% 300%;background-position:${(tile % 3) * 50}% ${Math.floor(tile / 3) * 50}%"></i>`;
+  }
+  const foodUrl = new URL('./food.webp', import.meta.url).pathname;
+  const pos = item.category === 'savory' ? '50% 50%' : item.category === 'dessert' ? '100% 50%' : '0% 50%';
+  return `<i aria-hidden="true" class="thumb" style="background-image:url('${h(foodUrl)}');background-size:300% auto;background-position:${pos}"></i>`;
+}
 const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const clock = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });

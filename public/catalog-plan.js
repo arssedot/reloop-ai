@@ -1,6 +1,6 @@
 import { currencyNote, dateOf, dates, forecastNames, period, nameOf, priceRange, primaryForecast } from './history.js';
-import { api, categories, h, number, rub, shopTime } from './ui.js';
-import { demandFamily, FAMILY_LABELS, quote, salesRate, similarDemand } from './pricing-model.js';
+import { api, categories, feedback, h, itemThumb, number, rub, shopTime } from './ui.js';
+import { demandFamily, FAMILY_LABELS, MIN_DISCOUNT_HOUR, quote, salesRate, similarDemand } from './pricing-model.js';
 
 const modules = {
   overview: ['Обзор смены', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
@@ -12,13 +12,15 @@ const icon = path => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><
 const main = document.querySelector('#main');
 const topBar = document.querySelector('#top');
 let plan, report, date, sku = 'all', selected = new URLSearchParams(location.search).get('shop');
-let product = '', key = '', sequence = 0;
+let product = '', key = '', sequence = 0, marketHour = 'now';
+const approvedPrices = new Set();
 const shop = () => plan.shops.find(row => row.id === selected);
-const items = () => plan.offers.filter(item => item.shop === selected);
-const shopURL = () => '/demo/business?shop=' + encodeURIComponent(selected || '');
+const shopById = id => plan.shops.find(row => row.id === id);
+const items = () => selected === 'all' ? plan.offers : plan.offers.filter(item => item.shop === selected);
+const shopURL = () => selected && selected !== 'all' ? '/demo/business?shop=' + encodeURIComponent(selected) : '/market';
 const view = () => location.hash.slice(1);
 export const extraPages = new Map([
-  ['catalog','Товары кофеен'], ['stock','Спрос и остатки'], ['pricing','Расчёт скидки'],
+  ['market','Вечерние продажи'], ['catalog','Товары кофеен'], ['stock','Спрос и остатки'], ['pricing','Расчёт скидки'],
   ['archive','Архив'], ['training','Обучение моделей'],
 ]);
 
@@ -29,6 +31,80 @@ const metric = (title, value, note, color, path) => `<article class="card metric
 const day = () => report.bakery.days.find(row => row.date === date);
 const dailyModel = () => primaryForecast(report.bakery);
 const option = (id, name, current) => `<option value="${h(id)}"${id === current ? ' selected' : ''}>${h(name)}</option>`;
+
+const sourceLabel = source => source === 'similar' ? 'Модель ML по аналогам' : source === 'category-rate' ? 'По категории кофейни' : 'По продажам кофейни';
+
+function marketView() {
+  const isAll = selected === 'all';
+  const currentShop = isAll ? null : shop();
+  const baseRows = items();
+  const chosenHour = marketHour === 'now' ? plan.time.hour : Number(marketHour);
+  const rows = baseRows.map(row => {
+    const rowShop = shopById(row.shop);
+    if (marketHour === 'now') return { ...row, shopName: rowShop.name, closing: rowShop.closing };
+    const item = { name: row.name, category: row.category, price: row.original, stock: row.onHand, reserved: row.reserved, floor: row.floor };
+    const predict = row.source === 'similar'
+      ? ({ hours }) => similarDemand(item, plan.profiles, hours)
+      : salesRate([row.sales]);
+    const writeOff = () => ({ rate: row.writeOff?.rate ?? null, samples: row.writeOff?.samples ?? 0 });
+    const estimate = quote(item, rowShop, { ...plan.time, hour: chosenHour }, predict, { ...plan.policy, nearby: row.busy ? 5 : 0, writeOff });
+    return { ...row, ...estimate, shopName: rowShop.name, closing: rowShop.closing };
+  });
+  const discounted = rows.filter(row => row.discount > 0);
+  const surplusUnits = discounted.reduce((n, row) => n + row.surplus, 0);
+  const potentialRevenue = discounted.reduce((n, row) => n + row.surplus * row.price, 0);
+  const topPairs = [...discounted].sort((a, b) => b.surplus - a.surplus);
+  const combo = topPairs.length >= 2 ? [topPairs[0], topPairs[1]] : null;
+  const comboCount = combo ? Math.min(combo[0].surplus, combo[1].surplus) : 0;
+  const approveKey = `${selected}:${marketHour}`;
+  const isApproved = approvedPrices.has(approveKey);
+  const subtitle = isAll
+    ? `Все кофейни (${plan.shops.length} точек, ${rows.length} товаров) · ${shopTime(chosenHour)} МСК · Скидки рассчитываются моделью индивидуально`
+    : `${h(currentShop.name)} · ${h(currentShop.address)} · До ${shopTime(currentShop.closing)} · ${shopTime(chosenHour)} МСК`;
+  const actions = `<div class="analysis-links">${isAll ? '' : `<a class="secondary" href="${shopURL()}">Витрина кофейни ↗</a>`}<a class="primary" href="/market">Витрина гостей ↗</a></div>`;
+  const hourChoices = [['now', `Сейчас (${shopTime(plan.time.hour)})`], [9, '09:00'], [14.5, '14:30'], [15, '15:00'], [16.5, '16:30'], [18.5, '18:30'], [20, '20:00'], [20.5, '20:30']];
+  const waitingNote = chosenHour < MIN_DISCOUNT_HOUR
+    ? `<p class="note">Скидки начинаются с ${shopTime(MIN_DISCOUNT_HOUR)} МСК. Сейчас (${shopTime(chosenHour)}) все ${rows.length} позиций продаются по обычной цене.</p>`
+    : '';
+  return heading('Вечерние продажи', subtitle, actions) +
+    `<section class="metrics">
+      ${metric('В наличии', sum(rows, 'stock'), `${rows.length} позиций в ассортименте`, 'mint', modules.overview[1])}
+      ${metric('Прогноз спроса', sum(rows, 'demand'), 'По полной цене до закрытия', 'lemon', modules.forecast[1])}
+      ${metric('Со скидкой', surplusUnits, `${discounted.length} из ${rows.length} позиций`, 'peach', modules.analytics[1])}
+      <article class="card metric"><div><span class="tile blue">${icon('M7 21V3h7a5 5 0 0 1 0 10H4m0 4h11')}</span>Потенциал выручки</div><strong>${rub(potentialRevenue)}</strong><small>При продаже излишков со скидкой</small></article>
+    </section>
+    <section class="card"><div class="card-head"><h2>Ассортимент и индивидуальные скидки · ${rows.length} поз.</h2>
+      <div class="market-controls">
+        <select aria-label="Кофейня" id="market-shop">
+          <option value="all"${isAll ? ' selected' : ''}>Все кофейни (${plan.offers.length})</option>
+          ${plan.shops.map(row => option(row.id, `${row.name} (${plan.offers.filter(o => o.shop === row.id).length})`, selected)).join('')}
+        </select>
+        <select aria-label="Время расчёта" id="market-hour">
+          ${hourChoices.map(([v, label]) => `<option value="${v}"${String(marketHour) === String(v) ? ' selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </div></div>
+    ${waitingNote}
+    <div class="scroll"><table class="compact"><thead><tr><th>Позиция</th><th>Остаток</th><th>Спрос</th><th>Излишек</th><th>Обычная цена</th><th>Цена сейчас</th><th>Скидка</th><th></th></tr></thead>
+    <tbody>${rows.map(row => `<tr>
+      <th scope="row"><span class="product">${itemThumb(row)}<span><strong>${h(row.name)}</strong><small>${isAll ? `${h(row.shopName)} · ` : ''}${sourceLabel(row.source)}</small></span></span></th>
+      <td data-label="Остаток">${row.stock} шт.</td>
+      <td data-label="Спрос">${row.demand} шт.</td>
+      <td data-label="Излишек">${row.surplus} шт.</td>
+      <td data-label="Обычная цена">${rub(row.original)}</td>
+      <td data-label="Цена сейчас"><strong>${rub(row.price)}</strong></td>
+      <td data-label="Скидка">${row.discount ? `<span class="delta decrease">−${row.discount}%</span>${row.writeOff?.extraDiscount ? `<small>+${row.writeOff.extraDiscount} п.п. риск</small>` : ''}` : '—'}</td>
+      <td><button class="text calculate" data-item="${h(row.id)}" data-shop="${h(row.shop)}">Рассчитать →</button></td>
+    </tr>`).join('')}</tbody></table></div>
+    ${combo && comboCount > 0 ? `<div class="card-head"><strong>Вечерний набор «${h(combo[0].name)} + ${h(combo[1].name)}» · до ${comboCount} шт. по ${rub(combo[0].price + combo[1].price)}</strong>
+      ${isApproved ? '<span class="tag">Цены утверждены</span>' : '<button type="button" class="primary" id="approve-market-prices">Утвердить цены</button>'}</div>`
+      : `<div class="card-head"><strong>${surplusUnits ? `К уценке предложено ${surplusUnits} шт.` : 'Сейчас все позиции по обычной цене'}</strong>
+      ${surplusUnits ? (isApproved ? '<span class="tag">Цены утверждены</span>' : '<button type="button" class="primary" id="approve-market-prices">Утвердить цены</button>') : ''}</div>`}
+    <p class="note">Для каждого товара кофейни скидка рассчитывается индивидуально с 15:00 по прогнозу спроса (CatBoost + LightGBM / история POS), объёму излишка и риску списания.</p></section>
+    <div class="analysis-links">
+      <a class="text" href="#pricing">Рассчитать цену нового товара →</a>
+      <a class="text" href="/demo/pricing">Как скорость продаж и списания меняют скидку →</a>
+    </div>`;
+}
 
 function overview() {
   const rows = items();
@@ -245,15 +321,18 @@ async function render(refresh = false) {
       if (id !== sequence) return;
       plan = data;
     }
-    if (!shop()) selected = plan.shops[0]?.id;
-    if (!shop()) {
+    if (page !== 'market' && (!shop() || selected === 'all')) selected = plan.shops[0]?.id;
+    if (page === 'market' && selected !== 'all' && !shop()) selected = plan.shops[0]?.id;
+    if (!plan.shops.length) {
       header.innerHTML = '';
       main.innerHTML = '<section class="card methods"><h1>Пока нет кофеен</h1><p>Подключите каталог заведения.</p><button id="refresh" class="secondary">Обновить</button></section>';
       return;
     }
-    header.innerHTML = `<label class="analysis-select">Кофейня<select id="shop-filter">${plan.shops.map(row => option(row.id,row.name,selected)).join('')}</select></label>`;
+    const shopOptions = (page === 'market' ? `<option value="all"${selected === 'all' ? ' selected' : ''}>Все кофейни</option>` : '') +
+      plan.shops.map(row => option(row.id, row.name, selected)).join('');
+    header.innerHTML = `<label class="analysis-select">Кофейня<select id="shop-filter">${shopOptions}</select></label>`;
     document.querySelector('#cafe-link').href = shopURL();
-    main.innerHTML = page === 'pricing' ? calculator() : page === 'stock' ? forecast() : overview();
+    main.innerHTML = page === 'market' ? marketView() : page === 'pricing' ? calculator() : page === 'stock' ? forecast() : overview();
     if (page === 'pricing') simulate();
   } catch (error) {
     if (id !== sequence) return;
@@ -265,14 +344,19 @@ async function render(refresh = false) {
   } finally { if (id === sequence) main.setAttribute('aria-busy','false'); }
 }
 
-topBar.addEventListener('change', event => {
-  if (event.target.id !== 'shop-filter') return;
-  selected = event.target.value;
+function selectShop(nextShop) {
+  selected = nextShop;
   product = '';
   const url = new URL(location.href);
-  url.searchParams.set('shop', selected);
+  if (selected && selected !== 'all') url.searchParams.set('shop', selected);
+  else url.searchParams.delete('shop');
   history.replaceState(null, '', url);
   render();
+}
+
+topBar.addEventListener('change', event => {
+  if (event.target.id !== 'shop-filter') return;
+  selectShop(event.target.value);
   document.querySelector('#shop-filter')?.focus();
 });
 main.addEventListener('change', event => {
@@ -280,6 +364,8 @@ main.addEventListener('change', event => {
   if (event.target.id === 'day') date = event.target.value;
   else if (event.target.id === 'sku') sku = event.target.value;
   else if (event.target.id === 'product') product = event.target.value;
+  else if (event.target.id === 'market-shop') { selectShop(event.target.value); document.getElementById('market-shop')?.focus(); return; }
+  else if (event.target.id === 'market-hour') marketHour = event.target.value;
   else return;
   render();
   document.getElementById(event.target.id)?.focus();
@@ -311,8 +397,18 @@ main.addEventListener('click', event => {
     }
     return;
   }
+  if (event.target.closest('#approve-market-prices')) {
+    approvedPrices.add(`${selected}:${marketHour}`);
+    render();
+    feedback('Цены утверждены в демо');
+    return;
+  }
   const button = event.target.closest('[data-item]');
-  if (button) { product = button.dataset.item; location.hash = 'pricing'; }
+  if (button) {
+    if (button.dataset.shop) selected = button.dataset.shop;
+    product = button.dataset.item;
+    location.hash = 'pricing';
+  }
 });
 export function switchPage(page) {
   ++sequence;
