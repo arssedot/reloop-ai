@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = process.argv[2] || 'http://127.0.0.1:3000';
-const get = (path, method = 'GET') => fetch(new URL(path, origin), { method, signal: AbortSignal.timeout(3000) });
+const get = (path, method = 'GET', redirect = 'follow') => fetch(new URL(path, origin), { method, redirect, signal: AbortSignal.timeout(3000) });
 
 async function waitForHealth() {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -18,19 +18,28 @@ async function waitForHealth() {
 
 await waitForHealth();
 const responses = await Promise.all([
-  get('/market'), get('/business'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
+  get('/market'), get('/business', 'GET', 'manual'), get('/demo/pricing'), get('/pricing-model.js'), get('/api/catalog'), get('/food.webp', 'HEAD'), get('/food-extended.webp', 'HEAD'),
   get('/'), get('/manager.js'), get('/manager.css'), get('/history.js'), get('/demo/business'), get('/api/demo/business'), get('/api/insights'),
   get('/demo/business/'), get('/business-history.js'), get('/bakery/croissant.jpg', 'HEAD'), get('/archive'), get('/api/plan'),
 ]);
-for (const response of responses) assert.equal(response.status, 200, response.url);
 const [storefront, dashboard, simulator, model, api, asset, extendedAsset, manager] = responses;
-const [managerHtml, storefrontHtml, dashboardHtml] = await Promise.all([manager.text(), storefront.text(), dashboard.text()]);
+for (const response of responses) {
+  if (response !== dashboard) assert.equal(response.status, 200, response.url);
+}
+const [managerHtml, storefrontHtml] = await Promise.all([manager.text(), storefront.text()]);
 assert.match(managerHtml, /план смены/i);
 assert.match(storefrontHtml, /ReLoop AI/);
-assert.match(dashboardHtml, /кабинет кофейни/i);
 const base = storefrontHtml.match(/src="(\/static\/[\da-f]{16})\/app\.js"/)?.[1];
 assert.ok(base, 'Витрина должна загружать скрипты по версионированным адресам');
-assert.ok(dashboardHtml.includes(`src="${base}/business.js"`));
+if (dashboard.status === 302) {
+  assert.equal(dashboard.headers.get('location'), '/demo/business');
+} else {
+  assert.equal(dashboard.status, 200, dashboard.url);
+  const dashboardHtml = await dashboard.text();
+  assert.match(dashboardHtml, /кабинет кофейни/i);
+  assert.ok(dashboardHtml.includes(`src="${base}/business.js"`));
+}
+assert.ok((await responses[11].text()).includes(`src="${base}/app.js"`));
 assert.ok(managerHtml.includes(`src="${base}/manager.js"`));
 const assetResponses = await Promise.all([
   get(`${base}/app.js`), get(`${base}/business-history.js`), get(`${base}/style.css`), get(`${base}/bakery/croissant.jpg`, 'HEAD'),

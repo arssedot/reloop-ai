@@ -51,9 +51,11 @@ docker compose -f compose.yaml -f compose.self-host.yaml up --build -d --wait
 Для запуска существующего туннеля нужны `data/cloudflare/runtime/config.yml` и `data/cloudflare/runtime/tunnel.json`. В конфигурации указан идентификатор туннеля и маршрут `reloop.arssedot.tech` к Caddy. Compose монтирует оба файла только для чтения. Они хранятся локально и исключены из Git.
 
 ```sh
-docker compose -f compose.yaml -f compose.self-host.yaml -f compose.cloudflare.yaml up -d --wait
+docker compose -f compose.yaml -f compose.self-host.yaml -f compose.cloudflare.yaml up --build -d --wait
 docker compose -f compose.yaml -f compose.self-host.yaml -f compose.cloudflare.yaml ps
 ```
+
+После слияния изменений в Git пересоберите приложение указанной командой. Если изменился `deploy/Caddyfile`, перезапустите шлюз той же конфигурацией Compose через `restart gateway`.
 
 Публичная витрина, симулятор и вебхук доступны, пока работают Docker Desktop, приложение и туннель. Кабинет кофейни открывается на компьютере автора. [Проверка доступности](https://reloop.arssedot.tech/healthz) · [Симулятор скидок](https://reloop.arssedot.tech/demo/pricing) · [Локальный кабинет](http://127.0.0.1:3010/business)
 
