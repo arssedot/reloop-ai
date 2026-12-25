@@ -115,7 +115,7 @@ export function offersAt(db, now, demo, policy) {
       return local.demand === null ? similarDemand(item, profiles, context.hours) : local;
     };
     const estimate = quote(item, shop, time, predict, signals);
-    const firstDiscountHour = Math.max(policy?.discountStart ?? 15, shop.closing - (policy?.discountWindow ?? 6));
+    const firstDiscountHour = Math.max(policy?.discountStart ?? 15, 15, shop.closing - (policy?.discountWindow ?? 6));
     const ladderHours = [...new Set([firstDiscountHour, shop.closing - 3.5, shop.closing - 1.5])]
       .filter(hour => hour >= firstDiscountHour && hour < shop.closing);
     const ladder = ladderHours.map(hour => ({ hour, ...quote(item, shop, { ...time, hour }, predict, signals) }));

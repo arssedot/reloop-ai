@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
@@ -57,7 +57,7 @@ test('Прогноз и ступени скидок сохраняют нижн�
   const baseline = salesRate([]);
   const afternoon = { weekday:2, hour:14 };
   assert.equal(quote(item, shop, afternoon, baseline).discount,0);
-  assert.equal(quote(item, shop, afternoon, baseline, { discountStart:7, discountWindow:24 }).discount,15);
+  assert.equal(quote(item, shop, afternoon, baseline, { discountStart:7, discountWindow:24 }).discount,0);
   assert.equal(quote(item, shop, { weekday:2, hour:16 }, baseline).discount,15);
   assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline).discount,30);
   assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline, { nearby:5 }).discount,25);
@@ -122,7 +122,7 @@ test('Демо: бронь, идемпотентный повтор, защит�
   assert.equal((await buyer('/food.png', { method:'HEAD' })).status,200);
   const { offers, shops } = (await buyer('/api/catalog')).data;
   assert.equal(shops.length,6);
-  assert.equal(offers.length,18);
+  assert.equal(offers.length,42);
   assert.equal(new Set(offers.map(row => row.shop)).size,shops.length);
   assert.equal(new Set(offers.map(row => row.category)).size,3);
   const offer = offers[0];

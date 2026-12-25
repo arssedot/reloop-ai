@@ -26,8 +26,8 @@ export function readConfig(env) {
   const discountWindow = Number(env.DISCOUNT_WINDOW_HOURS || 6);
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT: целое число от 1 до 65535');
-  if (!Number.isInteger(discountStart) || discountStart < 0 || discountStart > 23) {
-    throw new Error('DISCOUNT_START_HOUR: целый час от 0 до 23');
+  if (!Number.isInteger(discountStart) || discountStart < 15 || discountStart > 23) {
+    throw new Error('DISCOUNT_START_HOUR: целый час от 15 до 23');
   }
   if (!Number.isInteger(discountWindow) || discountWindow < 1 || discountWindow > 24) {
     throw new Error('DISCOUNT_WINDOW_HOURS: от 1 до 24 часов');

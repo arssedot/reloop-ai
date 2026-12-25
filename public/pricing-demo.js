@@ -30,7 +30,7 @@ document.querySelector('#item-details').innerHTML = `
 
 function render() {
   const hour = Number(time.value);
-  const timing = policy.value === 'shift' ? { discountStart: 7, discountWindow: 24 } : {};
+  const timing = policy.value === 'shift' ? { discountStart: 15, discountWindow: 24 } : {};
   const signals = { ...timing, writeOff: writeOffForecasts[writeOffScenario.value] };
   const rows = forecasts.map(({ rate, predict }) => ({ rate, ...quote(item, shop, { weekday: 2, hour }, predict, signals) }));
   const current = rows.find(row => row.rate === selectedRate);

@@ -1,6 +1,7 @@
 import { extraPages, switchPage } from './catalog-plan.js';
 import { batches, hours, originalPlan, scenarios, shift, subscriptionFee, sum, supply, validPlan } from './shift.js';
 import { feedback, rub, shopTime } from './ui.js';
+import { moscowTime, quote, MIN_DISCOUNT_HOUR } from './pricing-model.js';
 
 // Support Telegram menu buttons issued before the storefront moved.
 if (/(?:^#|&)tgWebApp(?:Data|Version|Platform)=/.test(location.hash)) {
@@ -160,19 +161,38 @@ function supplyPage() {
     table(['Позиция','План',...list.map(i=>i.name)],rows.map(r => `<tr><th>${product(r)}</th><td>${r.quantity}</td>${r.recipe.map(q=>`<td>${q || '—'}</td>`).join('')}</tr>`).join('')) + '</section>';
 }
 
+// Discounts come from the demand model per product and only from 15:00,
+// not from one flat percentage applied to every item.
+function marketQuotes() {
+  const now = moscowTime(Date.now()).hour;
+  const chosen = state.markdownHour === undefined || state.markdownHour === 'now' ? now : Number(state.markdownHour);
+  const hour = Math.min(20, Math.floor(chosen));
+  const quotes = rows.map(r => {
+    const slot = Math.max(0, hour - hours[0]);
+    const sold = Math.min(r.quantity, sum(r.hourly.slice(0, slot)));
+    const remaining = sum(r.hourly.slice(slot));
+    const item = { stock: Math.max(0, r.quantity - sold), reserved: 0, price: r.price, floor: Math.ceil(r.price / 2) };
+    return { ...r, original: r.price, ...quote(item, { closing: hours.at(-1) + 1 }, { weekday: moscowTime(Date.now()).weekday, hour }, () => ({ demand: remaining, source: 'shift' })) };
+  });
+  return { hour, quotes };
+}
+
 function market() {
-  const discount = [15,30,50].includes(state.discount) ? state.discount : 30;
-  const price = r => Math.round(r.price * (100-discount)/100);
-  const pairs = Math.min(rows[0].surplus, rows[1].surplus);
-  return title('Вечерние продажи','Market · Предпросмотр скидок для ожидаемого остатка',
+  const { hour, quotes } = marketQuotes();
+  const selectedHour = state.markdownHour ?? 'now';
+  const surplus = quotes.reduce((n, r) => n + (r.discount ? r.surplus : 0), 0);
+  const pairs = Math.min(quotes[0].discount ? quotes[0].surplus : 0, quotes[1].discount ? quotes[1].surplus : 0);
+  const waiting = hour < MIN_DISCOUNT_HOUR ? `<p class="note">Скидки начинаются с ${shopTime(MIN_DISCOUNT_HOUR)}. До этого времени все товары продаются по обычной цене.</p>` : '';
+  return title('Вечерние продажи','Market · Скидка считается моделью для каждого товара отдельно',
     `<a class="primary" href="/market">Витрина гостей ${icon('external')}</a>`) +
-    `<section class="card"><div class="card-head"><h2>Остаток · ${total('surplus')} шт.</h2>
-      <select aria-label="Скидка" id="discount">${[15,30,50].map(d=>`<option value="${d}" ${discount===d?'selected':''}>Скидка ${d}%</option>`).join('')}</select></div>
-    ${table(['Позиция','Остаток','Обычная цена','Со скидкой','Маржа за шт.'],rows.map(r=>
-      `<tr><th>${product(r)}</th><td>${r.surplus} шт.</td><td>${rub(r.price)}</td><td>${rub(price(r))}</td><td>${rub(price(r)-r.cost)}</td></tr>`).join(''))}
-    <div class="card-head"><strong>Набор «Круассан и слойка» · до ${pairs} шт. по ${rub(price(rows[0])+price(rows[1]))}</strong>
-    ${state.priced ? '<span class="tag">Цены утверждены</span>' : total('surplus') ? action('prices','Утвердить цены') : ''}</div>
-    <p class="note">Наборы собираются из тех же остатков. Утверждение сохраняет пример в этом браузере. Витрина Telegram работает на отдельном демо-каталоге.</p></section>
+    `<section class="card"><div class="card-head"><h2>Со скидкой · ${surplus} шт.</h2>
+      <select aria-label="Время расчёта" id="markdown-hour">${[['now','Сейчас'], ...[15,16,17,18,19,20].map(h => [String(h), shopTime(h)])].map(([v, l]) => `<option value="${v}" ${String(selectedHour) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${waiting}
+    ${table(['Позиция','Излишек','Обычная цена','Цена сейчас','Скидка'],quotes.map(r=>
+      `<tr><th>${product(r)}</th><td>${r.discount ? r.surplus : 0} шт.</td><td>${rub(r.original)}</td><td>${rub(r.price)}</td><td>${r.discount ? '−' + r.discount + '%' : '—'}</td></tr>`).join(''))}
+    <div class="card-head"><strong>Набор «Круассан и слойка» · до ${pairs} шт.</strong>
+    ${state.priced ? '<span class="tag">Цены утверждены</span>' : surplus ? action('prices','Утвердить цены') : ''}</div>
+    <p class="note">Скидка зависит от прогноза спроса до закрытия и размера излишка по каждой позиции. Утверждение сохраняет пример в этом браузере. Витрина Telegram работает на отдельном демо-каталоге.</p></section>
     <a class="text" href="#pricing">Рассчитать цену нового товара →</a>
     <a class="text" href="/demo/pricing">Как скорость продаж и списания меняют скидку ${icon('next')}</a>`;
 }

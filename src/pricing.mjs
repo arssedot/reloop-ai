@@ -26,11 +26,18 @@ export function scoreTrees({ catboost, lightgbm }, features) {
   return [cat * catboost.scale + catboost.bias, light];
 }
 
+// Maps any new product to the closest family the demand model was trained on.
+export function demandFamily({ category, name = '' }) {
+  if (category === 'bakery') {
+    if (/круассан|круасан|слойк|croissant|danish|pain au/i.test(name)) return /шоколад|chocolat/i.test(name) ? 'chocolate' : 'croissant';
+    if (/шоколад|chocolat/i.test(name)) return 'chocolate';
+  }
+  if (category === 'dessert' && /тарт|корзинк|пирог|tart|pie/i.test(name)) return 'tart';
+  return CATEGORIES.includes(category) ? category : 'bakery';
+}
+
 export function similarDemand(item, profiles, hours) {
-  let family = item.category;
-  if (family === 'bakery' && /круассан|croissant/i.test(item.name)) family = 'croissant';
-  else if (family === 'bakery' && /шоколад|chocolat/i.test(item.name)) family = 'chocolate';
-  else if (family === 'dessert' && /тарт|корзинк|tart/i.test(item.name)) family = 'tart';
+  const family = demandFamily(item);
   if (hours <= 0) return { demand:0, source:'similar' };
   const slot = Math.min(28, Math.ceil(hours * 2));
   const features = [slot, profiles.weekday, ...profiles.families.map(group => Number(group === family))];
@@ -69,7 +76,10 @@ export function fitWriteOff(history) {
   };
 }
 
-export function quote(item, shop, time, predict, { writeOff, discountStart = 15, discountWindow = 6, ...signals } = {}) {
+// Discounts never start before this hour, whatever the configuration says.
+export const MIN_DISCOUNT_HOUR = 15;
+
+export function quote(item, shop, time, predict, { writeOff, discountStart = MIN_DISCOUNT_HOUR, discountWindow = 6, ...signals } = {}) {
   const hours = Math.max(0, shop.closing - time.hour);
   const context = { ...signals, weekday: time.weekday, hours };
   const { demand, source } = predict(context);
@@ -78,7 +88,7 @@ export function quote(item, shop, time, predict, { writeOff, discountStart = 15,
   const risk = writeOff?.(context) ?? { rate: null, samples: 0 };
   let discount = 0;
   let extraDiscount = 0;
-  if (hours > 0 && hours <= discountWindow && time.hour >= discountStart && surplus > 0) {
+  if (hours > 0 && hours <= discountWindow && time.hour >= Math.max(MIN_DISCOUNT_HOUR, discountStart) && surplus > 0) {
     let ceiling = hours <= 1.5 ? 50 : hours <= 3.5 ? 30 : 15;
     if (signals.nearby >= 5 && hours > 1.5) ceiling = Math.max(15, ceiling - 5);
     const surplusFactor = Math.min(1, 2 * surplus / stock);
