@@ -394,3 +394,36 @@ test('Отменённую бронь можно повторно отменит
   advance(46 * 60000);
   assert.equal((await cancel(buyer)).status,200);
 });
+
+test('Демо-время: скидки появляются только с 15:00 и только по заголовку демо', async t => {
+  const { client } = await fixture(t);
+  const guest = client();
+  const count = async hour => (await guest('/api/catalog', { headers: undefined })).data.offers.length;
+  const at = async hour => {
+    const run = client({ 'X-Demo-Hour': String(hour) });
+    return (await run('/api/catalog')).data.offers;
+  };
+  assert.equal((await at(9)).length, 0);
+  assert.equal((await at(14.5)).length, 0);
+  const afternoon = await at(16);
+  assert.ok(afternoon.length > 0 && afternoon.every(row => row.discount >= 15));
+  const evening = await at(20);
+  assert.ok(evening.length >= afternoon.length);
+  assert.equal(await count(), 42);
+  assert.equal((await client({ 'X-Demo-Hour': 'bad' })('/api/catalog')).data.offers.length, 42);
+  const pilot = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
+  assert.equal((await pilot.client({ 'X-Demo-Hour': '20' })('/api/catalog')).data.demo, false);
+});
+
+test('Товар без истории берёт скорость продаж похожих товаров кофейни', async t => {
+  const { client } = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });
+  const admin = client({ Authorization:`Bearer ${adminKey}` });
+  const pos = client({ Authorization:`Bearer ${posKey}` });
+  const samples = Array.from({ length: 5 }, (_, i) => ({ item:'almond', id:`s-${i}`, weekday:0, rain:false, event:false, hours:2, sold:4 }));
+  const body = { id:'bakery-sales', shop:'crumb', observedAt:new Date(at).toISOString(), samples };
+  assert.equal((await pos('/api/pos/events', { method:'POST', body })).status, 200);
+  const { offers } = (await admin('/api/plan')).data;
+  assert.equal(offers.find(row => row.id === 'almond').source, 'pos-rate');
+  assert.equal(offers.find(row => row.id === 'cinnamon-roll').source, 'category-rate');
+  assert.equal(offers.find(row => row.id === 'turkey-ciabatta').source, 'similar');
+});

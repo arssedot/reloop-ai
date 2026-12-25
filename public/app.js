@@ -49,7 +49,7 @@ function offerCards() {
     const filtered = category !== 'all' || (!cafePage && shopFilter);
     return `<div class="empty"><h3>Подходящих предложений пока нет</h3>
       ${filtered ? '<button class="button primary" data-reset>Сбросить фильтры</button>' :
-        '<p>Загляните позже или проверьте настройки в профиле.</p><button class="button outline" data-go="catalog">Обновить</button>'}</div>`;
+        '<p>Скидки появляются с 15:00 по московскому времени, когда прогноз показывает излишек. Загляните позже или проверьте настройки в профиле.</p><button class="button outline" data-go="catalog">Обновить</button>'}</div>`;
   }
   return offers.map(offer => {
     const shop = shopFor(offer);

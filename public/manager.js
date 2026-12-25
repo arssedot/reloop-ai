@@ -1,6 +1,6 @@
 import { extraPages, switchPage } from './catalog-plan.js';
 import { batches, hours, originalPlan, scenarios, shift, subscriptionFee, sum, supply, validPlan } from './shift.js';
-import { feedback, rub, shopTime } from './ui.js';
+import { demoHour, feedback, rub, shopTime } from './ui.js';
 import { moscowTime, quote, MIN_DISCOUNT_HOUR } from './pricing-model.js';
 
 // Support Telegram menu buttons issued before the storefront moved.
@@ -164,7 +164,7 @@ function supplyPage() {
 // Discounts come from the demand model per product and only from 15:00,
 // not from one flat percentage applied to every item.
 function marketQuotes() {
-  const now = moscowTime(Date.now()).hour;
+  const now = demoHour();
   const chosen = state.markdownHour === undefined || state.markdownHour === 'now' ? now : Number(state.markdownHour);
   const hour = Math.min(20, Math.floor(chosen));
   const quotes = rows.map(r => {

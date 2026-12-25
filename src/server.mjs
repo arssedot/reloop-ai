@@ -7,6 +7,15 @@ import { ALLERGENS, CATEGORIES, distanceKm } from './pricing.mjs';
 import { AppError, bookingList, canSee, flags, idValid, integer, matches, nearbyShops, offersAt, openStore, publicOffer, readProfile, requireValue, transaction } from './store.mjs';
 import { botRequest, secretMatches, verifyInitData, webAppButton } from './telegram.mjs';
 
+// Demo only: the client may simulate the shop clock to show how discounts appear during the day.
+export function simulatedHour(request, config) {
+  if (!config.demo) return undefined;
+  const raw = request.headers['x-demo-hour'];
+  if (raw === 'real') return 'real';
+  const hour = Number(raw);
+  return raw && Number.isFinite(hour) && hour >= 6 && hour <= 22 && Number.isInteger(hour * 2) ? hour : undefined;
+}
+
 function getIdentity(request, response, config, now) {
   const init = request.headers['x-telegram-init-data'];
   if (init) {
@@ -44,6 +53,7 @@ export function createApp(config) {
       response.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
       return response.end(method === 'HEAD' ? undefined : data);
     }
+    if (method === 'GET' && pathname === '/api/demo-clock') return json(response, { demo: config.demo });
     if (method === 'GET' && pathname === '/healthz') {
       db.prepare('SELECT 1 FROM shop LIMIT 1').get();
       return json(response, { ok: true });
@@ -55,7 +65,7 @@ export function createApp(config) {
     if (method === 'GET' && pathname === '/api/plan') {
       requireValue((config.demo && !config.adminKey) ||
         secretMatches(request.headers.authorization, config.adminKey && `Bearer ${config.adminKey}`), 'Введите ключ кабинета', 401);
-      const { shops, offers, time, profiles } = offersAt(db, now, config.demo, config.pricingPolicy);
+      const { shops, offers, time, profiles } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
       return json(response, { shops, offers, time, profiles, policy:config.pricingPolicy, demo:config.demo });
     }
     if (method === 'POST' && pathname === '/api/pos/events') {
@@ -83,7 +93,7 @@ export function createApp(config) {
     if (pathname.startsWith('/api/business/')) {
       requireValue((config.demo && !config.adminKey) || secretMatches(request.headers.authorization, config.adminKey && `Bearer ${config.adminKey}`), 'Введите ключ кабинета', 401);
       if (method === 'GET' && pathname === '/api/business/dashboard') {
-        const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy);
+        const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
         const totals = db.prepare("SELECT COALESCE(SUM(price*quantity),0) AS revenue,COALESCE(SUM(grams*quantity),0) AS grams,COALESCE(SUM(quantity),0) AS units FROM booking WHERE state='picked_up'").get();
         return json(response, { shops, offers, time, totals, orders: bookingList(db, now), demo: config.demo });
       }
@@ -116,7 +126,7 @@ export function createApp(config) {
 
     const user = getIdentity(request, response, config, now);
     if (method === 'GET' && pathname === '/api/catalog') {
-      const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy);
+      const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
       const profile = user ? readProfile(db, user) : null;
       const visible = offers.filter(offer => offer.discount > 0 && (!profile || (matches(offer, profile) && canSee(db, user, offer.shop, time.day))));
       return json(response, { shops: shops.map(({ id, name, address, lat, lon, closing }) => ({ id, name, address, lat, lon, closing })), offers: visible.map(publicOffer), profile,
@@ -163,7 +173,7 @@ export function createApp(config) {
           requireValue(replay.item === item && replay.quantity === quantity && replay.price === expected && replay.payment === payment, 'Этот запрос уже использован', 409);
           return replay.id;
         }
-        const { offers, time } = offersAt(db, bookedAt, config.demo, config.pricingPolicy);
+        const { offers, time } = offersAt(db, bookedAt, config.demo, config.pricingPolicy, simulatedHour(request, config));
         const offer = offers.find(row => row.id === item);
         requireValue(offer && offer.discount && offer.surplus >= quantity && canSee(db, user, offer.shop, time.day) && matches(offer, readProfile(db, user)), 'Предложение больше недоступно в таком количестве', 409);
         requireValue(offer.price === expected, 'Цена изменилась. Обновите предложение перед бронью', 409);

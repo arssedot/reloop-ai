@@ -60,7 +60,7 @@ function overview() {
     </div>
     <section class="card"><div class="card-head"><h2>Ассортимент кофейни</h2></div>
     <div class="scroll"><table class="compact"><thead><tr><th>Товар</th><th>Свободно</th><th>Спрос</th><th>Излишек</th><th>Цена</th><th>Действие</th></tr></thead>
-    <tbody>${rows.map(row => `<tr><th scope="row">${h(row.name)}<small>${row.source === 'similar' ? 'По похожим товарам' : 'По продажам кофейни'}</small></th>
+    <tbody>${rows.map(row => `<tr><th scope="row">${h(row.name)}<small>${row.source === 'similar' ? 'По похожим товарам из архива' : row.source === 'category-rate' ? 'По продажам похожих товаров кофейни' : 'По продажам кофейни'}</small></th>
     <td data-label="Свободно">${row.stock} шт.</td><td data-label="Спрос">${row.demand} шт.</td><td data-label="Излишек">${row.surplus} шт.</td>
     <td data-label="Цена">${row.discount ? `<del>${rub(row.original)}</del> ` : ''}<strong>${rub(row.price)}</strong></td>
     <td><button class="text calculate" data-item="${h(row.id)}">Рассчитать →</button></td></tr>`).join('')}</tbody></table></div></section>`;

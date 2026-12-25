@@ -91,10 +91,10 @@ export function matches(offer, profile) {
   return (!profile.categories.length || profile.categories.includes(offer.category)) && offer.allergens.every(a => !profile.allergens.includes(a));
 }
 
-export function offersAt(db, now, demo, policy) {
+export function offersAt(db, now, demo, policy, simHour) {
   const time = moscowTime(now);
   const profiles = { weekday:time.weekday, families:demand.families, catboost:demand.catboost, lightgbm:demand.lightgbm };
-  if (demo) time.hour = 18.5;
+  if (demo && simHour !== 'real') time.hour = simHour ?? 18.5;
   const shoppers = db.prepare('SELECT nearby FROM profile WHERE seen>?').all(now - 1800000);
   const nearCounts = new Map();
   for (const row of shoppers) for (const id of JSON.parse(row.nearby)) nearCounts.set(id, (nearCounts.get(id) || 0) + 1);
@@ -104,15 +104,27 @@ export function offersAt(db, now, demo, policy) {
     LEFT JOIN booking b ON b.item=i.id AND b.state IN ('reserved','demo_paid') AND b.expires>? GROUP BY i.id ORDER BY i.rowid`).all(now);
   const history = db.prepare(`SELECT hours,sold FROM history WHERE item=? AND sample NOT IN (${oldSamples}) ORDER BY rowid DESC LIMIT 180`);
   const writeOffs = db.prepare(`SELECT weekday,rain,event,hours,available,quantity FROM write_off_history WHERE item=? AND sample NOT IN (${oldWriteOffs}) ORDER BY rowid DESC LIMIT 180`);
+  // Items without their own sales history borrow the sales rate of same-category items
+  // in the same shop, then of the same category anywhere, before falling back to the trained model.
+  const MIN_POOL = 4; // too few samples are noise, keep using the trained model
+  const poolSql = (table, columns) => `SELECT ${columns} FROM ${table} h JOIN item i ON i.id=h.item WHERE i.category=? AND h.item<>? AND (? IS NULL OR i.shop=?) AND h.sample NOT IN (${table === 'history' ? oldSamples : oldWriteOffs}) ORDER BY h.rowid DESC LIMIT 180`;
+  const poolHistory = db.prepare(poolSql('history', 'h.hours,h.sold'));
+  const withPool = (own, pool, item) => own.length ? { rows: own, pooled: false }
+    : (rows => rows.length >= MIN_POOL ? { rows, pooled: true } : { rows: [], pooled: false })((() => {
+      const local = pool.all(item.category, item.id, item.shop, item.shop);
+      return local.length >= MIN_POOL ? local : pool.all(item.category, item.id, null, null);
+    })());
   const offers = items.map(item => {
     const shop = byId.get(item.shop);
     const signals = { ...policy, rain: shop.rain, event: shop.event, nearby: nearCounts.get(shop.id) || 0, writeOff: fitWriteOff(writeOffs.all(item.id)) };
-    const sales = history.all(item.id).reduce((total, row) =>
+    const own = withPool(history.all(item.id), poolHistory, item);
+    const sales = own.rows.reduce((total, row) =>
       ({ hours: total.hours + row.hours, sold: total.sold + row.sold }), { hours:0, sold:0 });
     const localRate = salesRate([sales]);
     const predict = context => {
       const local = localRate(context);
-      return local.demand === null ? similarDemand(item, profiles, context.hours) : local;
+      if (local.demand === null) return similarDemand(item, profiles, context.hours);
+      return own.pooled ? { ...local, source: 'category-rate' } : local;
     };
     const estimate = quote(item, shop, time, predict, signals);
     const firstDiscountHour = Math.max(policy?.discountStart ?? 15, 15, shop.closing - (policy?.discountWindow ?? 6));
