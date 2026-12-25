@@ -9,6 +9,35 @@ export function moscowTime(now) {
 
 const weekend = weekday => weekday === 0 || weekday === 6;
 
+// Numeric features only. The training exporter also saves native predictions for parity tests.
+export function scoreTrees({ catboost, lightgbm }, features) {
+  let cat = 0, light = 0;
+  for (const [splits, leaves] of catboost.trees) {
+    let index = 0;
+    for (const [bit, [feature, threshold]] of splits.entries()) {
+      if (features[feature] > threshold) index |= 1 << bit;
+    }
+    cat += leaves[index];
+  }
+  for (let tree of lightgbm) {
+    while (Array.isArray(tree)) tree = tree[features[tree[0]] <= tree[1] ? 2 : 3];
+    light += tree;
+  }
+  return [cat * catboost.scale + catboost.bias, light];
+}
+
+export function similarDemand(item, profiles, hours) {
+  let family = item.category;
+  if (family === 'bakery' && /круассан|croissant/i.test(item.name)) family = 'croissant';
+  else if (family === 'bakery' && /шоколад|chocolat/i.test(item.name)) family = 'chocolate';
+  else if (family === 'dessert' && /тарт|корзинк|tart/i.test(item.name)) family = 'tart';
+  if (hours <= 0) return { demand:0, source:'similar' };
+  const slot = Math.min(28, Math.ceil(hours * 2));
+  const features = [slot, profiles.weekday, ...profiles.families.map(group => Number(group === family))];
+  const [cat, light] = scoreTrees(profiles, features).map(value => Math.max(0, Math.expm1(value)));
+  return { demand: Math.round((cat + light) / 2), source: 'similar' };
+}
+
 export function salesRate(history) {
   const { sold, hours } = history.reduce((total, row) => ({
     sold: total.sold + row.sold, hours: total.hours + row.hours,

@@ -1,21 +1,18 @@
-import { archivePhoto, archivePrice, currencyNote, dates, forecastNames, forecastScore, nameOf, primaryForecast } from './history.js';
+import { archivePhoto, archivePrice, currencyNote, dates, nameOf, photoAttribution, primaryForecast } from './history.js';
 import { quote } from './pricing-model.js';
 import { h, number, shopTime } from './ui.js';
 
 const closing = 20.5;
 
-export function showBusinessHistory(root, bakery, pricing = false) {
+export function showBusinessHistory(root, bakery) {
   const dailyModel = primaryForecast(bakery);
-  const comparison = dailyModel === 'lightgbm' ? 'catboost' : 'lightgbm';
   const markdownStart = bakery.markdownStartHour ?? 15;
   let date = bakery.days.at(-1).date;
   let sku = 0;
   let hour = 12;
-  root.innerHTML = `<div class="dashboard-title"><div><p class="kicker">French Bakery Daily Sales</p>
-    <h1>${pricing ? 'Уценка в течение смены' : 'Кабинет кофейни'}</h1></div>
+  root.innerHTML = `<div class="dashboard-title"><div><p class="kicker">Архив · Французская пекарня</p>
+    <h1>История смен</h1></div>
     <label class="select-label">Историческая смена<select id="history-day">${dates(bakery.days, date)}</select></label></div>
-    <p class="muted">${forecastScore(bakery)}
-    <a href="/#analytics">Сравнение моделей ↗</a></p>
     <section class="panel dashboard-panel"><h2>План выпуска</h2><div class="table-scroll" id="production-plan"></div></section>
     <section class="panel dashboard-panel" id="markdown"><div class="section-heading"><div><h2>Продажи до закрытия и уценка</h2>
     <p class="muted">Выберите час смены и введите остаток. Уценка начинается с ${shopTime(markdownStart)}, пекарня закрывается в ${shopTime(closing)}. Минимальная цена составляет половину исходной.</p></div></div>
@@ -23,10 +20,11 @@ export function showBusinessHistory(root, bakery, pricing = false) {
       <label class="select-label">Позиция<select id="markdown-sku"></select></label>
       <label class="select-label">Время<select id="markdown-hour"></select></label>
       <label class="select-label">На витрине, шт.<input id="markdown-stock" type="number" min="0" max="10000" step="1" placeholder="Например, 12" inputmode="numeric"></label>
-      <label class="select-label">Расчёт по<select id="markdown-mode"><option value="forecast">Прогнозу модели</option><option value="actual">Фактическим чекам</option></select></label>
+      <label class="select-label">Расчёт по<select id="markdown-mode"><option value="forecast">Прогнозу</option><option value="actual">Фактическим чекам</option></select></label>
     </form>
     <div class="markdown-result" id="markdown-result" aria-live="polite"></div></section>
-    <p class="muted">${currencyNote()} Остатки и списания отсутствуют в кассовой истории. <a href="${h(bakery.url)}" target="_blank" rel="noopener">Источник данных ↗</a> · <a href="/market#photo-credits">Фото и лицензии ↗</a></p>`;
+    <p class="muted">${currencyNote()} Остатки и списания отсутствуют в кассовой истории. <a href="${h(bakery.url)}" target="_blank" rel="noopener">Источник данных ↗</a></p>
+    <details class="muted archive-credits"><summary>Фотографии и лицензии</summary><p>Фото иллюстрируют виды выпечки. Изображения уменьшены и кадрированы в карточках.</p><ul>${photoAttribution()}</ul></details>`;
   const plan = root.querySelector('#production-plan');
   const products = root.querySelector('#markdown-sku');
   const times = root.querySelector('#markdown-hour');
@@ -60,7 +58,7 @@ export function showBusinessHistory(root, bakery, pricing = false) {
     result.innerHTML = `<p class="muted">${before === undefined ? '' : `До ${timeLabel} продано ${before} шт. `}${context}</p>
     <dl class="pricing-metrics">${actualMode
       ? `${facts}<div><dt>Введённый остаток на ${timeLabel}</dt><dd>${ready ? `${quantity} шт.` : '—'}</dd></div>`
-      : `<div><dt>Прогноз продаж с ${timeLabel} · ${forecastNames[hourlyModel]}</dt><dd>${number(predicted)} шт.</dd></div>${facts}`}
+      : `<div><dt>Прогноз продаж с ${timeLabel}</dt><dd>${number(predicted)} шт.</dd></div>${facts}`}
       <div><dt>${actualMode ? 'Расчётный остаток по чекам' : 'Ожидаемый излишек'}</dt><dd>${ready ? `${Math.max(0, quantity - demand)} шт.` : '—'}</dd></div>
       <div><dt>${actualMode ? 'Цена в сценарии по чекам' : 'Рекомендованная цена'}</dt><dd>${estimate ? archivePrice(estimate.price) : '—'}</dd></div>
     </dl><p class="muted">${estimate
@@ -86,11 +84,11 @@ export function showBusinessHistory(root, bakery, pricing = false) {
   function update() {
     const items = data();
     if (!items.some(row => row.sku === sku)) sku = items[0].sku;
-    plan.innerHTML = `<table><thead><tr><th scope="col">Позиция</th><th scope="col">${forecastNames[dailyModel]}, шт.</th>
-      <th scope="col">${forecastNames[comparison]}, шт.</th><th scope="col">Рекомендация выпуска, шт.</th><th scope="col">Факт, шт.</th></tr></thead>
+    plan.innerHTML = `<table><thead><tr><th scope="col">Позиция</th><th scope="col">Прогноз, шт.</th>
+      <th scope="col">Рекомендация выпуска, шт.</th><th scope="col">Факт, шт.</th></tr></thead>
       <tbody>${items.map(row => `<tr><th scope="row"><div class="history-product">${archivePhoto(row.name) ? `<img src="${archivePhoto(row.name)}" width="48" height="40" alt="" loading="lazy">` : ''}
-      <div>${h(nameOf(row.name))}<small>${h(row.name)}</small></div></div></th>
-      <td>${number(row[dailyModel])}</td><td>${number(row[comparison])}</td><td><strong>${Math.ceil(row[dailyModel])}</strong></td><td>${row.actual}</td></tr>`).join('')}</tbody></table>`;
+      <div>${h(nameOf(row.name))}</div></div></th>
+      <td>${number(row[dailyModel])}</td><td><strong>${Math.ceil(row[dailyModel])}</strong></td><td>${row.actual}</td></tr>`).join('')}</tbody></table>`;
     products.innerHTML = items.map(row => `<option value="${row.sku}"${row.sku === sku ? ' selected' : ''}>${h(nameOf(row.name))}</option>`).join('');
     updateHours();
     simulate();
@@ -102,5 +100,4 @@ export function showBusinessHistory(root, bakery, pricing = false) {
   mode.addEventListener('change', simulate);
   root.querySelector('#markdown-inputs').addEventListener('submit', event => event.preventDefault());
   update();
-  if (pricing) root.querySelector('#markdown').scrollIntoView();
 }

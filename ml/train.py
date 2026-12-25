@@ -10,6 +10,7 @@ from catboost import CatBoostRegressor
 from lightgbm import LGBMRegressor
 
 from download import DATASETS, FRESH, ROOT, checksum
+from demand import train_demand
 
 BAKERY_SOURCE = "https://github.com/Juli27co/French-bakery-daily-sales"
 INTRADAY_HOURS = tuple(range(7, 21))
@@ -430,6 +431,7 @@ def main():
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)
+    train_demand()
     print(json.dumps({entry["name"]: entry["metrics"] for entry in (bakery, fresh)}, indent=2), flush=True)
 
 
