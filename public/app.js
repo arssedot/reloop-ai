@@ -32,21 +32,45 @@ function visibleOffers() {
 }
 
 const photoTiles = [
-  ['cinnamon-roll', 'strelka-roll'], ['pain-au-chocolat'], ['brioche', 'sormovo-brioche'],
-  ['pesto-panini', 'strelka-panini'], ['mushroom-quiche', 'sormovo-quiche'], ['turkey-ciabatta', 'volga-ciabatta'],
-  ['raspberry-tart', 'volga-tart'], ['walnut-brownie'], ['carrot-cake'],
+  ['cinnamon-roll', 'strelka-roll', 'oven-cinnamon-swirl', 'volga-cinnamon'],
+  ['pain-au-chocolat'],
+  ['brioche', 'sormovo-brioche'],
+  ['pesto-panini', 'strelka-panini'],
+  ['mushroom-quiche', 'sormovo-quiche', 'grain-cheese-pie', 'strelka-quiche-salmon'],
+  ['turkey-ciabatta', 'volga-ciabatta'],
+  ['raspberry-tart', 'volga-tart'],
+  ['walnut-brownie', 'volga-brownie', 'oven-eclair'],
+  ['carrot-cake', 'sormovo-cake'],
 ];
 
-// Items with their own photo in public/assets/bakery/<id>.jpg; the rest use the shared category atlas.
-const ownPhotos = new Set(['crumb-pistachio-croissant', 'grain-baguette-sandwich', 'strelka-cheesecake', 'strelka-bun', 'sormovo-bread', 'volga-croissant']);
+// Dedicated JPEG photos served from public/assets/bakery/.
+const ownPhotos = {
+  'crumb-pistachio-croissant': 'crumb-pistachio-croissant',
+  'crumb-ham-cheese-croissant': 'crumb-ham-cheese-croissant',
+  'crumb-apple-pie': 'crumb-apple-pie',
+  'crumb-chocolate-cookie': 'crumb-chocolate-cookie',
+  'grain-baguette-sandwich': 'grain-baguette-sandwich',
+  'grain-seed-bun': 'grain-seed-bun',
+  'grain-lemon-tart': 'grain-lemon-tart',
+  'oven-croissant': 'croissant',
+  'strelka-cheesecake': 'strelka-cheesecake',
+  'strelka-bun': 'strelka-bun',
+  'sormovo-bread': 'sormovo-bread',
+  'sormovo-sandwich': 'sandwich',
+  'sormovo-croissant': 'chocolate',
+  'volga-croissant': 'volga-croissant',
+};
+
+const badge = offer => offer.discount ? `<span class="discount">−${offer.discount}%</span>` : '';
+const priceLine = offer => offer.discount ? `<strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del>` : `<strong>${rub(offer.price)}</strong>`;
 
 function foodPhoto(offer) {
-  if (ownPhotos.has(offer.id)) {
-    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('/bakery/${h(offer.id)}.jpg');background-size:cover;background-position:center"><span class="discount">−${offer.discount}%</span></div>`;
+  if (Object.hasOwn(ownPhotos, offer.id)) {
+    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('/bakery/${h(ownPhotos[offer.id])}.jpg');background-size:cover;background-position:center">${badge(offer)}</div>`;
   }
   const tile = photoTiles.findIndex(ids => ids.includes(offer.id));
   const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';
-  return `<div class="food-photo ${h(offer.category)}${tile >= 0 ? ' photo-atlas' : ''}"${placement}><span class="discount">−${offer.discount}%</span></div>`;
+  return `<div class="food-photo ${h(offer.category)}${tile >= 0 ? ' photo-atlas' : ''}"${placement}>${badge(offer)}</div>`;
 }
 
 function offerCards() {
@@ -55,10 +79,16 @@ function offerCards() {
     const filtered = category !== 'all' || (!cafePage && shopFilter);
     return `<div class="empty"><h3>Подходящих предложений пока нет</h3>
       ${filtered ? '<button class="button primary" data-reset>Сбросить фильтры</button>' :
-        '<p>Скидки появляются с 15:00 по московскому времени, когда прогноз показывает излишек. Загляните позже или проверьте настройки в профиле.</p><button class="button outline" data-go="catalog">Обновить</button>'}</div>`;
+        '<p>Загляните позже или проверьте настройки в профиле.</p><button class="button outline" data-go="catalog">Обновить</button>'}</div>`;
   }
+  const beforeMarkdown = (catalog.hour ?? 18.5) < 15;
   return offers.map(offer => {
     const shop = shopFor(offer);
+    const note = offer.discount
+      ? `Со скидкой ${offer.available} шт.`
+      : beforeMarkdown
+        ? `В наличии ${offer.stock} шт. · скидки с 15:00`
+        : `В наличии ${offer.stock} шт. · обычная цена`;
     return `<article class="offer-card">
       ${foodPhoto(offer)}
       <div class="offer-body">
@@ -66,9 +96,9 @@ function offerCards() {
         <h3>${h(offer.name)}</h3>
         <p class="offer-description">${cafePage ? h(offer.description) : `<span class="pin-icon" aria-hidden="true"></span>${h(shop.address)}`}</p>
         <div class="offer-bottom">
-          <div><strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del>
-            <small>${offer.grams} г · В наличии ${offer.available} шт.</small></div>
-          <button type="button" class="button primary" data-offer="${h(offer.id)}" aria-label="Выбрать «${h(offer.name)}» за ${rub(offer.price)}">Выбрать <span aria-hidden="true">↗</span></button>
+          <div>${priceLine(offer)}
+            <small>${offer.grams} г · ${note}</small></div>
+          <button type="button" class="button primary" data-offer="${h(offer.id)}" aria-label="${offer.discount ? 'Выбрать' : 'Подробнее о'} «${h(offer.name)}» за ${rub(offer.price)}">${offer.discount ? 'Выбрать' : 'Подробнее'} <span aria-hidden="true">↗</span></button>
         </div>
       </div></article>`;
   }).join('');
@@ -88,6 +118,12 @@ function cafeHeader(shop) {
 function renderCatalog() {
   const cafe = cafePage && catalog.shops.find(row => row.id === shopFilter);
   if (cafe) document.title = cafe.name + ' · ReLoop AI';
+  const nowHour = catalog.hour ?? 18.5;
+  const shown = visibleOffers();
+  const discountedCount = shown.filter(row => row.discount > 0).length;
+  const timingNote = nowHour < 15
+    ? `Сейчас ${shopTime(nowHour)} МСК · Показан весь ассортимент по обычной цене, индивидуальные скидки включатся с 15:00.`
+    : `Сейчас ${shopTime(nowHour)} МСК · Со скидкой ${discountedCount} из ${shown.length} позиций — размер скидки рассчитывается моделью индивидуально для каждого товара.`;
   const header = cafe ? cafeHeader(cafe) : `<section class="hero">
       <div class="hero-copy"><span class="eyebrow"><span class="live-dot"></span> ${catalog.demo ? 'Демо · Самовывоз' : 'Самовывоз из кафе'}</span>
         <h1>Еда <em>со скидкой</em></h1>
@@ -96,7 +132,7 @@ function renderCatalog() {
     </section>`;
   content.innerHTML = `${header}
     <section class="offer-section" id="offers" aria-labelledby="offers-title">
-      <div class="section-heading"><h2 id="offers-title">${cafe ? 'Меню кофейни' : 'Сегодня на витрине'}</h2>
+      <div class="section-heading"><div><h2 id="offers-title">${cafe ? 'Меню кофейни' : 'Сегодня на витрине'}</h2><p class="muted" style="margin-top:4px">${timingNote}</p></div>
         <button class="text-button" data-go="map">Яндекс Карты ↗</button>
       </div>
       <div class="market-tools">
@@ -211,10 +247,10 @@ function showOffer(id) {
   const shop = shopFor(offer);
   dialog.innerHTML = `<button class="close" type="button" aria-label="Закрыть">×</button>${foodPhoto(offer)}
   <div class="dialog-body"><p class="kicker">${h(shop.name)} · до ${shopTime(shop.closing)}</p><h2 id="dialog-title">${h(offer.name)}</h2>
-  <p class="unit-price"><strong>${rub(offer.price)}</strong> <del>${rub(offer.original)}</del> · ${offer.grams} г</p>
+  <p class="unit-price">${priceLine(offer)} · ${offer.grams} г</p>
   <p>${h(offer.description)}</p><p class="muted">Аллергены: ${offer.allergens.length ? offer.allergens.map(id => allergens[id].toLowerCase()).join(', ') : 'по карточке заведения не указаны'}.</p>
   <p>${h(shop.address)} · <a href="${h(mapLink(shop))}" target="_blank" rel="noopener">Яндекс Карты ↗</a></p>
-  ${catalog.profile ? `<form id="booking-form" data-item="${h(id)}"><label>Количество<select name="quantity">${Array.from({length:Math.min(offer.available,10)},(_,i) => `<option value="${i+1}">${i+1} шт.</option>`).join('')}</select></label>
+  ${!offer.discount ? `<p class="muted">${(catalog.hour ?? 18.5) < 15 ? 'Сейчас товар по обычной цене. Динамические скидки включаются с 15:00 по московскому времени на основании прогноза излишка.' : 'По прогнозу модели этот товар раскупят по обычной цене до закрытия, поэтому скидка сейчас не применяется.'}</p>` : catalog.profile ? `<form id="booking-form" data-item="${h(id)}"><label>Количество<select name="quantity">${Array.from({length:Math.min(offer.available,10)},(_,i) => `<option value="${i+1}">${i+1} шт.</option>`).join('')}</select></label>
   <label>Оплата<select name="payment"><option value="pickup">При получении</option>${catalog.demo ? '<option value="demo_sbp">СБП · без списания</option>' : ''}</select></label>
   <p class="muted">${catalog.demo ? 'Пробный заказ без списания денег и выдачи товара.' : 'Бронь действует до 45 минут, но не дольше чем до закрытия.'}</p>
   <p id="savings" aria-live="polite">Экономия ${rub(offer.original - offer.price)}</p>

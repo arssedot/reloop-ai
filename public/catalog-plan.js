@@ -1,6 +1,6 @@
 import { currencyNote, dateOf, dates, forecastNames, period, nameOf, priceRange, primaryForecast } from './history.js';
 import { api, categories, h, number, rub, shopTime } from './ui.js';
-import { quote, salesRate, similarDemand } from './pricing-model.js';
+import { demandFamily, FAMILY_LABELS, quote, salesRate, similarDemand } from './pricing-model.js';
 
 const modules = {
   overview: ['Обзор смены', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
@@ -114,20 +114,28 @@ function forecast() {
   }).join('');
 }
 
+const newItemPresets = [
+  { name: 'Круассан с фисташкой', category: 'bakery', price: 320, stock: 9 },
+  { name: 'Сэндвич с тунцом', category: 'savory', price: 390, stock: 7 },
+  { name: 'Матча-эклер', category: 'dessert', price: 260, stock: 10 },
+  { name: 'Яблочный тарт', category: 'dessert', price: 290, stock: 8 },
+];
+
 function calculator() {
   const rows = items();
   const current = rows.find(row => row.id === product);
   if (!current) product = '';
   const hour = Math.min(shop().closing, Math.floor(plan.time.hour * 2) / 2);
-  return heading('Расчёт скидки', 'Проверьте цену и количество порций до закрытия. Расчёт не меняет витрину.') +
+  return heading('Расчёт скидки', 'Модель рассчитывает прогноз спроса, излишек и индивидуальную скидку для любого товара — в том числе нового, которого не было в архиве.') +
     `<div class="calc-layout"><form class="card calc-form" id="calculator">
       <h2>Параметры товара</h2>
       <label class="wide">Товар<select id="product" name="product">
-        ${option('','Новый товар',product)}${rows.map(row => option(row.id,row.name,product)).join('')}</select></label>
-      ${current ? '' : `<label class="wide">Название<input name="name" required maxlength="120" placeholder="Например, круассан с фисташкой"></label>
+        ${option('','Новый товар (без истории продаж)',product)}${rows.map(row => option(row.id,row.name,product)).join('')}</select></label>
+      ${current ? '' : `<div class="wide" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><small style="width:100%">Примеры новых товаров:</small>${newItemPresets.map((preset, i) => `<button type="button" class="secondary" style="min-height:30px;padding:4px 10px;font-size:12px" data-preset="${i}">${h(preset.name)}</button>`).join('')}</div>
+        <label class="wide">Название<input name="name" required maxlength="120" value="${h(newItemPresets[0].name)}" placeholder="Например, круассан с фисташкой"></label>
         <label class="wide">Категория<select name="category">${Object.entries(categories).map(([id,title]) => option(id,title,'bakery')).join('')}</select></label>`}
-      <label>Обычная цена, ₽<input type="number" name="price" value="${current?.original ?? 250}" min="1" max="100000" required></label>
-      <label>Свободно, шт.<input type="number" name="stock" value="${current?.stock ?? 10}" min="0" max="10000" required></label>
+      <label>Обычная цена, ₽<input type="number" name="price" value="${current?.original ?? newItemPresets[0].price}" min="1" max="100000" required></label>
+      <label>Свободно, шт.<input type="number" name="stock" value="${current?.stock ?? newItemPresets[0].stock}" min="0" max="10000" required></label>
       <label class="wide">Время расчёта, МСК<select name="hour">${Array.from({length:2*(shop().closing-6)+1},(_,i) => 6+i/2)
         .map(t => option(t,shopTime(t),Math.max(6,hour))).join('')}</select></label>
       <button class="primary wide" type="submit">Рассчитать</button>
@@ -140,7 +148,7 @@ function simulate() {
   const data = new FormData(form);
   const current = items().find(row => row.id === product);
   if (!form.matches(':valid') || (!current && !data.get('name').trim())) {
-    result.innerHTML = '<h2>Рекомендация</h2><p>Заполните название, цену и свободный остаток. Для товара без истории возьмём продажи похожих позиций.</p>';
+    result.innerHTML = '<h2>Рекомендация</h2><p>Заполните название, цену и свободный остаток. Для товара без истории модель определит семейство аналогов и рассчитает индивидуальный спрос и скидку.</p>';
     return;
   }
   const price = Number(data.get('price')), stock = Number(data.get('stock')), hour = Number(data.get('hour'));
@@ -148,15 +156,28 @@ function simulate() {
     price, stock, reserved:0, floor:current ? Math.min(current.floor,price) : Math.ceil(price / 2) };
   const local = current?.source === 'pos-rate';
   const predict = local ? salesRate([current.sales]) : ({hours}) => similarDemand(item, plan.profiles, hours);
-  const { demand, surplus, discount, price:final } = quote(item, shop(), { ...plan.time, hour }, predict,
-    { ...plan.policy, nearby:(current ?? items()[0])?.busy ? 5 : 0, writeOff:() => current?.writeOff ?? {rate:null} });
+  const family = demandFamily(item);
+  const signals = { ...plan.policy, nearby:(current ?? items()[0])?.busy ? 5 : 0, writeOff:() => current?.writeOff ?? {rate:null} };
+  const { demand, surplus, discount, price:final } = quote(item, shop(), { ...plan.time, hour }, predict, signals);
   const units = discount ? surplus : 0;
+  const startHour = Math.max(plan.policy?.discountStart ?? 15, 15);
+  const curveHours = [...new Set([startHour, startHour + 1.5, shop().closing - 3.5, shop().closing - 1.5, shop().closing - 0.5])]
+    .filter(t => t >= startHour && t < shop().closing)
+    .sort((a, b) => a - b);
+  const curve = curveHours.map(t => ({ hour: t, ...quote(item, shop(), { ...plan.time, hour: t }, predict, signals) }));
   result.innerHTML = `<div class="result-head"><small>Рекомендованная цена</small><strong>${rub(final)}</strong>
-    <p>${h(item.name)} · ${discount ? `Скидка ${discount}%` : 'Без скидки'}</p></div>
+    <p>${h(item.name)} · ${discount ? `Индивидуальная скидка −${discount}%` : 'Без скидки'}</p></div>
     <dl><div><dt>Спрос до ${shopTime(shop().closing)}</dt><dd>${demand} шт.</dd></div>
-    <div><dt>По обычной цене</dt><dd>${stock-units} шт.</dd></div><div><dt>Со скидкой</dt><dd>${units} шт.</dd></div></dl>
-    <p>${hour >= shop().closing ? 'Кофейня закрыта.' : !stock ? 'Свободных порций нет.' : discount ? `Предложите ${units} шт. по ${rub(final)}. Остальные оставьте по обычной цене.` : surplus ? 'Сейчас уценка не предусмотрена.' : 'Спрос может покрыть весь остаток.'}</p>
-    <small>${local ? 'По продажам этой позиции в кофейне.' : 'Оценка по похожим товарам. При небольшом остатке проверьте рекомендацию вручную.'}</small>
+    <div><dt>Ожидаемый излишек</dt><dd>${surplus} шт.</dd></div>
+    <div><dt>По обычной цене</dt><dd>${stock-units} шт.</dd></div><div><dt>Со скидкой</dt><dd>${units} шт.</dd></div>
+    ${local ? '' : `<div><dt>Семейство аналогов (ML)</dt><dd>${h(FAMILY_LABELS[family] || family)}</dd></div>`}</dl>
+    <p>${hour >= shop().closing ? 'Кофейня закрыта.' : !stock ? 'Свободных порций нет.' : hour < startHour ? `До ${shopTime(startHour)} уценка не применяется — все порции продаются по обычной цене.` : discount ? `Предложите ${units} шт. по ${rub(final)} (−${discount}%). Остальные ${stock - units} шт. оставьте по обычной цене.` : 'Прогноз спроса покрывает весь остаток — скидка не нужна.'}</p>
+    <div class="waves hourly" style="padding:0;margin:12px 0">${curve.map(step => `<div class="task ${Math.abs(step.hour - hour) < 0.26 ? 'current' : ''}">
+      <strong>${shopTime(step.hour)}</strong><b>${rub(step.price)}</b>
+      <small>Спрос ${step.demand} · изл. ${step.surplus}</small>
+      <small>${step.discount ? `Скидка −${step.discount}%` : 'Без скидки'}</small>
+    </div>`).join('')}</div>
+    <small>${local ? 'Расчёт по собственной истории продаж этой позиции в кофейне.' : 'Прогноз ансамбля CatBoost + LightGBM с учётом семейства товара, дня недели, времени до закрытия и ценовой эластичности.'}</small>
     <a class="text" href="#training">Как проверяли прогноз →</a>`;
 }
 
@@ -277,6 +298,19 @@ main.addEventListener('submit', event => {
 main.addEventListener('click', event => {
   if (event.target.closest('#refresh')) render(true);
   if (event.target.closest('a[href="#pricing"]')) product = '';
+  const presetBtn = event.target.closest('[data-preset]');
+  if (presetBtn) {
+    const preset = newItemPresets[Number(presetBtn.dataset.preset)];
+    const form = document.querySelector('#calculator');
+    if (preset && form) {
+      form.elements.name.value = preset.name;
+      form.elements.category.value = preset.category;
+      form.elements.price.value = preset.price;
+      form.elements.stock.value = preset.stock;
+      simulate();
+    }
+    return;
+  }
   const button = event.target.closest('[data-item]');
   if (button) { product = button.dataset.item; location.hash = 'pricing'; }
 });

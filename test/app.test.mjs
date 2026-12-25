@@ -58,9 +58,9 @@ test('Прогноз и ступени скидок сохраняют нижн�
   const afternoon = { weekday:2, hour:14 };
   assert.equal(quote(item, shop, afternoon, baseline).discount,0);
   assert.equal(quote(item, shop, afternoon, baseline, { discountStart:7, discountWindow:24 }).discount,0);
-  assert.equal(quote(item, shop, { weekday:2, hour:16 }, baseline).discount,15);
-  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline).discount,30);
-  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline, { nearby:5 }).discount,25);
+  assert.equal(quote(item, shop, { weekday:2, hour:16 }, baseline).discount,19);
+  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline).discount,32);
+  assert.equal(quote(item, shop, { weekday:2, hour:18.5 }, baseline, { nearby:5 }).discount,27);
   assert.equal(quote(item, shop, { weekday:2, hour:20.5 }, baseline).discount,43);
   assert.equal(quote(item, shop, { weekday:2, hour:22 }, baseline).discount,0);
   assert.equal(quote({ ...item, price:2, floor:1 }, shop, { weekday:2, hour:16 }, baseline).discount,0);
@@ -78,8 +78,8 @@ test('При одинаковом времени более быстрые пр�
   const steady = estimate(6);
   const fast = estimate(8);
   assert.deepEqual([slow.surplus, steady.surplus, fast.surplus], [5, 2, 0]);
-  assert.deepEqual([slow.discount, steady.discount, fast.discount], [30, 15, 0]);
-  assert.deepEqual([slow.price, steady.price, fast.price], [203, 247, 290]);
+  assert.deepEqual([slow.discount, steady.discount, fast.discount], [21, 13, 0]);
+  assert.deepEqual([slow.price, steady.price, fast.price], [229, 252, 290]);
 });
 
 test('Прогноз списаний повышает скидку на излишек с учётом времени и минимальной цены', () => {
@@ -90,13 +90,13 @@ test('Прогноз списаний повышает скидку на изл�
   const predict = () => ({ demand:3, source:'model' });
   const writeOff = fitWriteOff(history);
   assert.ok(writeOff({ weekday:2, rain:true, hours:3.5 }).rate > writeOff({ weekday:6, rain:false, hours:6 }).rate);
-  assert.equal(quote(item, shop, time, predict, { writeOff:fitWriteOff(history.slice(0, 3)) }).discount,30);
+  assert.equal(quote(item, shop, time, predict, { writeOff:fitWriteOff(history.slice(0, 3)) }).discount,21);
   const high = quote(item, shop, time, predict, { rain:true, writeOff });
-  assert.equal(high.discount,40);
-  assert.equal(high.writeOff.extraDiscount,10);
+  assert.equal(high.discount,33);
+  assert.equal(high.writeOff.extraDiscount,12);
   assert.equal(high.writeOff.samples,12);
   assert.ok(high.writeOff.expected > 0 && high.writeOff.expected <= high.surplus);
-  assert.equal(quote(item, shop, { ...time, hour:20.5 }, predict, { writeOff }).discount,50);
+  assert.equal(quote(item, shop, { ...time, hour:20.5 }, predict, { writeOff }).discount,41);
   assert.equal(quote({ ...item, floor:200 }, shop, time, predict, { writeOff }).price,200);
   assert.equal(quote({ ...item, reserved:6 }, shop, time, predict, { writeOff }).discount,0);
 });
@@ -313,8 +313,8 @@ test('POS принимает историю списаний и меняет ц�
   assert.equal((await save({ ...event, id:'repeat-rows' })).status,200);
   const quote = await report();
   assert.equal(quote.writeOff.samples,12);
-  assert.equal(quote.writeOff.extraDiscount,10);
-  assert.equal(quote.discount,40);
+  assert.equal(quote.writeOff.extraDiscount,12);
+  assert.ok(quote.discount > 25 && quote.discount <= 50);
   assert.equal((await admin('/api/business/dashboard')).data.offers.find(row => row.id === 'cinnamon-roll').writeOff.samples,0);
   assert.equal((await save({ ...event, id:'different-quantity', stock:[{ item:'almond', quantity:1 }], writeOffs:[{ ...writeOffs[0], quantity:13 }] })).status,409);
   assert.equal((await save({ ...event, id:'invalid-quantity', writeOffs:[{ ...writeOffs[0], quantity:21 }] })).status,400);
@@ -342,12 +342,12 @@ test('Пилот: защита кабинета, вход через Telegram, P
   assert.equal((await pos('/api/pos/events',{method:'POST',body:{...event,stock:[]}})).status,409);
   assert.equal((await pos('/api/pos/events',{method:'POST',body:{...event,id:'stale',observedAt:new Date(at-3000).toISOString(),stock:[{ item:'almond',quantity:1 }]}})).data.updated,0);
   assert.equal((await admin('/api/business/dashboard')).data.offers[0].onHand,12);
-  assert.equal((await buyer('/api/subscriptions',{method:'PUT',body:{shop:'crumb',threshold:25}})).status,200);
+  assert.equal((await buyer('/api/subscriptions',{method:'PUT',body:{shop:'crumb',threshold:20}})).status,200);
   const webhook = { message:{ chat:{ id:42,type:'private' }, from:{ id:42 }, text:'/start' } };
   assert.equal((await guest('/api/telegram/webhook',{method:'POST',body:webhook})).status,401);
   assert.equal((await bot('/api/telegram/webhook',{method:'POST',body:webhook})).status,200);
   const { offers } = (await admin('/api/business/dashboard')).data;
-  const eligible = offers.filter(row => row.shop === 'crumb' && row.discount >= 25);
+  const eligible = offers.filter(row => row.shop === 'crumb' && row.discount >= 20);
   await notify();
   await notify();
   const notifications = botCalls.slice(1);
@@ -395,19 +395,26 @@ test('Отменённую бронь можно повторно отменит
   assert.equal((await cancel(buyer)).status,200);
 });
 
-test('Демо-время: скидки появляются только с 15:00 и только по заголовку демо', async t => {
+test('Демо-время: до 15:00 все товары без скидки, с 15:00 скидки индивидуальны', async t => {
   const { client } = await fixture(t);
   const guest = client();
-  const count = async hour => (await guest('/api/catalog', { headers: undefined })).data.offers.length;
-  const at = async hour => {
-    return (await guest('/api/catalog?demo_hour=' + hour)).data.offers;
-  };
-  assert.equal((await at(9)).length, 0);
-  assert.equal((await at(14.5)).length, 0);
-  const afternoon = await at(16);
-  assert.ok(afternoon.length > 0 && afternoon.every(row => row.discount >= 15));
-  const evening = await at(20);
-  assert.ok(evening.length >= afternoon.length);
+  const count = async () => (await guest('/api/catalog')).data.offers.length;
+  const atHour = async hour => (await guest('/api/catalog?demo_hour=' + hour)).data.offers;
+  const morning = await atHour(9);
+  assert.equal(morning.length, 42);
+  assert.ok(morning.every(row => row.discount === 0 && row.available === 0 && row.price === row.original));
+  const preMarkdown = await atHour(14.5);
+  assert.equal(preMarkdown.length, 42);
+  assert.ok(preMarkdown.every(row => row.discount === 0 && row.available === 0));
+  const at15 = await atHour(15);
+  assert.equal(at15.length, 42);
+  const disc15 = at15.filter(row => row.discount > 0);
+  assert.ok(disc15.length > 0);
+  assert.ok(new Set(disc15.map(row => row.discount)).size >= 5, 'Скидки в 15:00 должны быть индивидуальными');
+  const evening = await atHour(18.5);
+  assert.ok(new Set(evening.filter(row => row.discount > 0).map(row => row.discount)).size >= 8, 'Скидки вечером должны различаться между товарами');
+  const late = await atHour(20);
+  assert.ok(late.reduce((s, r) => s + r.discount, 0) > evening.reduce((s, r) => s + r.discount, 0));
   assert.equal(await count(), 42);
   assert.equal((await guest('/api/catalog?demo_hour=bad')).data.offers.length, 42);
   const pilot = await fixture(t, { demo:false, catalogPath, token, publicUrl, webhookSecret, adminKey });

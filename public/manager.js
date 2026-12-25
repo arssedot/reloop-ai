@@ -319,10 +319,10 @@ main.addEventListener('change', event => {
   const {id,value} = event.target;
   if (id === 'sku') selected = Number(value);
   if (id === 'scenario') scenario = Number(value);
-  if (id === 'discount') {
-    state.discount = Number(value);
+  if (id === 'markdown-hour') {
+    state.markdownHour = value;
     state.priced = false;
-    save('Скидка изменена в черновике');
+    save('Время расчёта обновлено');
   } else render();
   document.getElementById(id)?.focus({preventScroll:true});
 });

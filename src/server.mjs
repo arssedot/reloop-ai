@@ -128,9 +128,9 @@ export function createApp(config) {
     if (method === 'GET' && pathname === '/api/catalog') {
       const { shops, offers, time } = offersAt(db, now, config.demo, config.pricingPolicy, simulatedHour(request, config));
       const profile = user ? readProfile(db, user) : null;
-      const visible = offers.filter(offer => offer.discount > 0 && (!profile || (matches(offer, profile) && canSee(db, user, offer.shop, time.day))));
+      const visible = offers.filter(offer => offer.stock > 0 && (!profile || (matches(offer, profile) && canSee(db, user, offer.shop, time.day))));
       return json(response, { shops: shops.map(({ id, name, address, lat, lon, closing }) => ({ id, name, address, lat, lon, closing })), offers: visible.map(publicOffer), profile,
-        demo: config.demo, notifications: !sampleCatalog && Boolean(config.token && config.publicUrl),
+        hour: time.hour, demo: config.demo, notifications: !sampleCatalog && Boolean(config.token && config.publicUrl),
         bot: config.username, city: config.city || 'Нижний Новгород' });
     }
     requireValue(user, 'Откройте витрину через Telegram, чтобы продолжить', 401);
