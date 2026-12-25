@@ -72,10 +72,11 @@ const ownPhotos = {
 
 const badge = offer => offer.discount ? `<span class="discount">−${offer.discount}%</span>` : '';
 const priceLine = offer => offer.discount ? `<strong>${rub(offer.price)}</strong><del>${rub(offer.original)}</del>` : `<strong>${rub(offer.price)}</strong>`;
+const bakeryPhotoUrl = name => new URL(`./bakery/${name}.jpg`, import.meta.url).pathname;
 
 function foodPhoto(offer) {
   if (Object.hasOwn(ownPhotos, offer.id)) {
-    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('/bakery/${h(ownPhotos[offer.id])}.jpg');background-size:cover;background-position:center">${badge(offer)}</div>`;
+    return `<div class="food-photo ${h(offer.category)}" style="background-image:url('${h(bakeryPhotoUrl(ownPhotos[offer.id]))}');background-size:cover;background-position:center">${badge(offer)}</div>`;
   }
   const tile = photoTiles.findIndex(ids => ids.includes(offer.id));
   const placement = tile >= 0 ? ` style="--photo-x:${(tile % 3) * 50}%;--photo-y:${Math.floor(tile / 3) * 50}%"` : '';
