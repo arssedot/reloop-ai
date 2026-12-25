@@ -33,13 +33,13 @@ function visibleOffers() {
 
 const photoTiles = [
   ['cinnamon-roll', 'strelka-roll', 'oven-cinnamon-swirl', 'volga-cinnamon'],
-  ['pain-au-chocolat'],
+  ['pain-au-chocolat', 'sormovo-croissant'],
   ['brioche', 'sormovo-brioche'],
   ['pesto-panini', 'strelka-panini'],
   ['mushroom-quiche', 'sormovo-quiche', 'grain-cheese-pie', 'strelka-quiche-salmon'],
-  ['turkey-ciabatta', 'volga-ciabatta'],
+  ['turkey-ciabatta', 'volga-ciabatta', 'sormovo-sandwich'],
   ['raspberry-tart', 'volga-tart'],
-  ['walnut-brownie', 'volga-brownie', 'oven-eclair'],
+  ['walnut-brownie', 'volga-brownie'],
   ['carrot-cake', 'sormovo-cake'],
 ];
 
@@ -52,12 +52,11 @@ const ownPhotos = {
   'grain-baguette-sandwich': 'grain-baguette-sandwich',
   'grain-seed-bun': 'grain-seed-bun',
   'grain-lemon-tart': 'grain-lemon-tart',
-  'oven-croissant': 'croissant',
+  'oven-croissant': 'oven-croissant',
+  'oven-eclair': 'oven-eclair',
   'strelka-cheesecake': 'strelka-cheesecake',
   'strelka-bun': 'strelka-bun',
   'sormovo-bread': 'sormovo-bread',
-  'sormovo-sandwich': 'sandwich',
-  'sormovo-croissant': 'chocolate',
   'volga-croissant': 'volga-croissant',
 };
 
